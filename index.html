@@ -1544,19 +1544,37 @@
 
       // Unit Economics + SKU Matrix
       var skuList = [
-        { name: 'Helmet Mount Kit (Simulated)', aov: 1499, cogs: 520, shipping: 90, pay: 2, gst: 12, rtoMode: 'cod', codShare: 60, codRto: 15, rtoShip: 135, profit: 200 },
-        { name: 'Armored Riding Gloves (Simulated)', aov: 1999, cogs: 780, shipping: 110, pay: 2, gst: 12, rtoMode: 'cod', codShare: 55, codRto: 12, rtoShip: 150, profit: 250 }
+        { name: 'Helmet Mount Kit (Simulated)', aov: 1499, cogs: 520, shipping: 90, packagingCost: 20, paymentFeePct: 2, gstPct: 12, cogsGstPct: 12, itcEnabled: false, rtoMode: 'cod', codSharePct: 60, codRtoPct: 15, prepaidReturnPct: 2, codFee: 25, rtoShipping: 135, targetProfit: 200 },
+        { name: 'Armored Riding Gloves (Simulated)', aov: 1999, cogs: 780, shipping: 110, packagingCost: 20, paymentFeePct: 2, gstPct: 12, cogsGstPct: 12, itcEnabled: false, rtoMode: 'cod', codSharePct: 55, codRtoPct: 12, prepaidReturnPct: 2, codFee: 25, rtoShipping: 150, targetProfit: 250 }
       ];
+
+      function readEconInputsFromForm() {
+        return {
+          aov: document.getElementById('econAov').value,
+          cogs: document.getElementById('econCogs').value,
+          shipping: document.getElementById('econShip').value,
+          packagingCost: document.getElementById('econPackaging').value,
+          paymentFeePct: document.getElementById('econPay').value,
+          rtoPct: document.getElementById('econRto').value,
+          rtoMode: document.getElementById('econRtoMode').value,
+          codSharePct: document.getElementById('econCodShare').value,
+          codRtoPct: document.getElementById('econCodRto').value,
+          prepaidReturnPct: document.getElementById('econPrepaidReturn').value,
+          codFee: document.getElementById('econCodFee').value,
+          rtoShipping: document.getElementById('econRtoShip').value,
+          gstPct: document.getElementById('econGst').value,
+          cogsGstPct: document.getElementById('econCogsGst').value,
+          itcEnabled: document.getElementById('econItc').checked,
+          targetProfit: document.getElementById('econProfit').value,
+          repeatPurchases: document.getElementById('econRepeat').value
+        };
+      }
 
       function renderSkuTable() {
         var tbody = document.getElementById('skuTableBody');
         tbody.textContent = '';
         skuList.forEach(function (s) {
-          var res = T.calculateUnitEconomics({
-            aov: s.aov, cogs: s.cogs, shipping: s.shipping, paymentFeePct: s.pay,
-            gstPct: s.gst, rtoMode: s.rtoMode, codSharePct: s.codShare, codRtoPct: s.codRto,
-            rtoShipping: s.rtoShip, targetProfit: s.profit
-          });
+          var res = T.calculateUnitEconomics(s);
           var tr = document.createElement('tr');
           tr.appendChild(el('td', '', s.name));
           tr.appendChild(el('td', '', T.formatInr(res.aov)));
@@ -1577,26 +1595,8 @@
 
       function updateEcon() {
         toggleRtoInputs();
-        var aov = document.getElementById('econAov').value;
-        var res = T.calculateUnitEconomics({
-          aov: aov,
-          cogs: document.getElementById('econCogs').value,
-          shipping: document.getElementById('econShip').value,
-          packagingCost: document.getElementById('econPackaging').value,
-          paymentFeePct: document.getElementById('econPay').value,
-          rtoPct: document.getElementById('econRto').value,
-          rtoMode: document.getElementById('econRtoMode').value,
-          codSharePct: document.getElementById('econCodShare').value,
-          codRtoPct: document.getElementById('econCodRto').value,
-          prepaidReturnPct: document.getElementById('econPrepaidReturn').value,
-          codFee: document.getElementById('econCodFee').value,
-          rtoShipping: document.getElementById('econRtoShip').value,
-          gstPct: document.getElementById('econGst').value,
-          cogsGstPct: document.getElementById('econCogsGst').value,
-          itcEnabled: document.getElementById('econItc').checked,
-          targetProfit: document.getElementById('econProfit').value,
-          repeatPurchases: document.getElementById('econRepeat').value
-        });
+        var econInputs = readEconInputsFromForm();
+        var res = T.calculateUnitEconomics(econInputs);
         lastEconResult = res;
 
         var valEl = document.getElementById('econValidationAlert');
@@ -1616,7 +1616,7 @@
         var plan = T.planMonthlyBudget({
           targetRevenue: document.getElementById('planRev').value,
           targetMer: document.getElementById('planMer').value,
-          aov: aov,
+          aov: econInputs.aov,
           assumedCvrPct: document.getElementById('planCvr').value,
           unitEconomics: res
         });
@@ -1638,19 +1638,8 @@
 
       document.getElementById('addSkuBtn').addEventListener('click', function () {
         var name = document.getElementById('skuName').value.trim() || ('SKU #' + (skuList.length + 1));
-        skuList.push({
-          name: name,
-          aov: Number(document.getElementById('econAov').value) || 0,
-          cogs: Number(document.getElementById('econCogs').value) || 0,
-          shipping: Number(document.getElementById('econShip').value) || 0,
-          pay: Number(document.getElementById('econPay').value) || 0,
-          gst: Number(document.getElementById('econGst').value) || 0,
-          rtoMode: document.getElementById('econRtoMode').value,
-          codShare: Number(document.getElementById('econCodShare').value) || 0,
-          codRto: Number(document.getElementById('econCodRto').value) || 0,
-          rtoShip: Number(document.getElementById('econRtoShip').value) || 0,
-          profit: Number(document.getElementById('econProfit').value) || 0
-        });
+        var skuEntry = Object.assign({ name: name }, readEconInputsFromForm());
+        skuList.push(skuEntry);
         document.getElementById('skuName').value = '';
         renderSkuTable();
         showToast('Added SKU: ' + name);
