@@ -365,3 +365,36 @@ test('SaaS helpers: formatInr formats Indian commas and createHistorySnapshot st
   assert.equal(snap.isDemo, true);
   assert.equal(snap.sources.length, 1);
 });
+
+test('PDF Report Model: uses existing analysis verbatim and preserves MER, warnings, and metadata', () => {
+  const csvText = fs.readFileSync(path.join(__dirname, '..', 'samples', 'meta-d2c-simulated.csv'), 'utf8');
+  const analysis = toolkit.analyzeCampaigns(csvText, { targetCpa: 420, actualRevenue: 75000, otherMarketingSpend: 5000 });
+  const model = toolkit.buildPdfReportModel(analysis, {
+    brand: 'MotoGear India',
+    reportingPeriod: 'Dec 20 - Dec 27, 2026',
+    generatedAt: '2026-12-27T19:30:00.000Z',
+    sources: ['Meta Ads'],
+    isDemo: true
+  });
+
+  assert.equal(model.brand, 'MotoGear India');
+  assert.equal(model.reportingPeriod, 'Dec 20 - Dec 27, 2026');
+  assert.equal(model.generatedAt, '2026-12-27T19:30:00.000Z');
+  assert.equal(model.isDemo, true);
+  assert.equal(model.campaigns.length, 6);
+  assert.equal(model.kpis.find((k) => k.key === 'spend').value, '₹30,000');
+  assert.equal(model.kpis.find((k) => k.key === 'revenue').value, '₹75,000');
+  assert.equal(model.kpis.find((k) => k.key === 'mer').value, '2.14x');
+  assert.equal(model.recommendations[0].priority, 'P0');
+});
+
+test('PDF Report Model: shows N/A instead of fabricating zero revenue/ROAS/MER for lead-gen CSVs', () => {
+  const googleCsv = fs.readFileSync(path.join(__dirname, '..', 'samples', 'google-search-simulated.csv'), 'utf8');
+  const analysis = toolkit.analyzeCampaigns(googleCsv, { targetCpa: 350 });
+  const model = toolkit.buildPdfReportModel(analysis, { brand: 'Local Repair' });
+
+  assert.equal(model.kpis.find((k) => k.key === 'revenue').value, 'N/A (Not tracked)');
+  assert.equal(model.kpis.find((k) => k.key === 'roas').value, 'N/A');
+  assert.equal(model.kpis.find((k) => k.key === 'mer'), undefined);
+  assert.equal(toolkit.buildPdfReportModel(null), null);
+});

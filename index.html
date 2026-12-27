@@ -677,17 +677,134 @@
     }
 
     #printOnlyReport { display: none; }
+    @page {
+      size: A4;
+      margin: 16mm 13mm 17mm 13mm;
+      @top-left {
+        content: "PerfOps Executive Performance Report";
+        font-family: system-ui, sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+      @top-right {
+        content: "Client-Side Analytics";
+        font-family: system-ui, sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+      @bottom-left {
+        content: "Generated locally via PerfOps Toolkit · Confidential";
+        font-family: system-ui, sans-serif;
+        font-size: 8pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: system-ui, sans-serif;
+        font-size: 8pt;
+        color: #475569;
+      }
+    }
     @media print {
-      body { background: #ffffff !important; color: #111827 !important; }
-      .sidebar, .topbar, .workspace-bar, .content-wrap > *:not(#printOnlyReport), .toast, .chart-tooltip, .sidebar-backdrop {
+      * {
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      body { background: #ffffff !important; color: #0f172a !important; font-size: 10pt; }
+      .sidebar, .topbar, .workspace-bar, .content-wrap > *:not(#printOnlyReport), .toast, .chart-tooltip, .sidebar-backdrop, footer {
         display: none !important;
       }
       .app-shell, .main-col, .content-wrap { display: block !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
-      #printOnlyReport { display: block !important; color: #111827; font-family: var(--sans); }
-      #printOnlyReport h1, #printOnlyReport h2 { color: #111827; margin: 14px 0 6px; }
-      #printOnlyReport table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11px; }
-      #printOnlyReport th, #printOnlyReport td { border: 1px solid #d1d5db; padding: 6px 8px; color: #111827; background: #fff; }
-      #printOnlyReport th { background: #f3f4f6; }
+      #printOnlyReport { display: block !important; color: #0f172a; font-family: var(--sans); }
+      .pdf-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 12px;
+        border-bottom: 2px solid #2563eb;
+        padding-bottom: 10px;
+        margin-bottom: 12px;
+        break-inside: avoid;
+      }
+      .pdf-brand-row { display: flex; align-items: center; gap: 10px; }
+      .pdf-title { margin: 0; font-size: 16pt; color: #0f172a; line-height: 1.2; }
+      .pdf-subtitle { margin: 3px 0 0; font-size: 9pt; color: #475569; }
+      .pdf-meta { text-align: right; font-size: 8.5pt; color: #475569; line-height: 1.45; }
+      .pdf-h2 {
+        font-size: 11.5pt;
+        color: #0f172a;
+        border-bottom: 1px solid #cbd5e1;
+        padding-bottom: 3px;
+        margin: 14px 0 8px;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      .pdf-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .pdf-kpi {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 7px 9px;
+        background: #f8fafc;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .pdf-kpi-label { font-size: 7.5pt; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; }
+      .pdf-kpi-val { font-family: var(--mono); font-size: 11pt; font-weight: 700; color: #0f172a; margin-top: 2px; }
+      .pdf-charts-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 10px;
+      }
+      .pdf-charts-grid .chart-box {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        color: #0f172a;
+        padding: 8px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .pdf-charts-grid .chart-title { color: #0f172a; font-size: 8.5pt; }
+      .pdf-charts-grid .chart-legend { color: #475569; font-size: 7pt; }
+      #printOnlyReport table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 8.5pt; }
+      #printOnlyReport thead { display: table-header-group; }
+      #printOnlyReport tr { break-inside: avoid; page-break-inside: avoid; }
+      #printOnlyReport th, #printOnlyReport td { border: 1px solid #cbd5e1; padding: 5px 6px; color: #0f172a; text-align: left; }
+      #printOnlyReport th { background: #f1f5f9; font-weight: 700; }
+      .pdf-warn-box {
+        border: 1px solid #f59e0b;
+        background: #fffbeb;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 8.5pt;
+        color: #92400e;
+        margin-top: 8px;
+        break-inside: avoid;
+      }
+      .pdf-rec-card {
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin-bottom: 6px;
+        background: #f8fafc;
+        font-size: 8.5pt;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .pdf-rec-card ul { margin: 4px 0 0; padding-left: 16px; color: #334155; }
+      .pdf-footer {
+        margin-top: 14px;
+        padding-top: 8px;
+        border-top: 1px solid #cbd5e1;
+        font-size: 8pt;
+        color: #64748b;
+        break-inside: avoid;
+      }
     }
   </style>
 </head>
@@ -815,6 +932,7 @@
                   <h2 id="overviewHeading">Account Performance Summary</h2>
                 </div>
                 <div class="btn-row" style="margin-bottom:0;">
+                  <button type="button" class="btn btn-ok" id="printPdfBtnOverview">Export PDF</button>
                   <button type="button" class="btn" id="saveHistoryBtn">Save Snapshot to History</button>
                   <button type="button" class="btn" id="clearDataBtn">Clear Loaded CSV</button>
                 </div>
@@ -1241,7 +1359,7 @@
   <div class="chart-tooltip" id="chartTooltip"></div>
   <div class="toast" id="toastMsg" role="status" aria-live="polite"></div>
 
-  <script src="./src/metrics.js?v=2.0.0"></script>
+  <script src="./src/metrics.js?v=2.1.0"></script>
   <script>
     (function () {
       'use strict';
@@ -2160,57 +2278,187 @@
           });
       });
 
-      // Print / PDF View
+      // Print / PDF View (uses buildPdfReportModel without recalculating metrics)
       function buildPrintView(analysis, brand, period) {
         var root = document.getElementById('printOnlyReport');
         root.textContent = '';
-        var b = analysis.blended;
-        root.appendChild(el('h1', '', 'Performance Marketing Report — ' + brand));
-        root.appendChild(el('p', '', 'Period: ' + period + ' | Sources: ' + loadedSources.map(function (s) { return s.label; }).join(', ')));
-        root.appendChild(el('p', '', 'Ad Spend: ' + T.formatInr(b.spend) + ' | Conversions: ' + b.conversions + ' | CPA: ' + T.formatInr(b.cpa) + ' | Platform ROAS: ' + b.roas + 'x' + (b.mer !== null ? ' | ' + b.merLabel + ': ' + b.mer + 'x' : '')));
-        if (lastEconResult) {
-          root.appendChild(el('p', '', 'Unit Economics Guardrails (' + lastEconResult.rtoMode.toUpperCase() + '): AOV ' + T.formatInr(lastEconResult.aov) + ' | Delivered Contribution ' + T.formatInr(lastEconResult.contribution) + ' | Break-Even ROAS ' + lastEconResult.breakEvenRoas + 'x | Placed Max CPA ' + T.formatInr(lastEconResult.breakEvenCpa)));
+
+        var model = T.buildPdfReportModel(analysis, {
+          brand: brand,
+          reportingPeriod: period,
+          sources: loadedSources.map(function (s) { return s.label; }),
+          isDemo: isDemoMode,
+          unitEconomics: lastEconResult,
+          periodComparison: lastPeriodComparison
+        });
+        if (!model) return;
+
+        // Executive Header Block
+        var header = el('div', 'pdf-header');
+        var left = el('div', 'pdf-brand-row');
+        var logo = svgEl('svg', { width: '34', height: '34', viewBox: '0 0 32 32', 'aria-hidden': 'true' });
+        logo.appendChild(svgEl('rect', { width: '32', height: '32', rx: '8', fill: '#2563EB' }));
+        logo.appendChild(svgEl('path', { d: 'M7 22l5-7 5 4 8-10', stroke: '#ffffff', 'stroke-width': '2.6', fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+        logo.appendChild(svgEl('circle', { cx: '25', cy: '9', r: '2.2', fill: '#93C5FD' }));
+        left.appendChild(logo);
+
+        var titleWrap = el('div', '');
+        titleWrap.appendChild(el('h1', 'pdf-title', model.title));
+        titleWrap.appendChild(el('p', 'pdf-subtitle',
+          (model.brand ? ('Client / Brand: ' + model.brand + ' · ') : '') +
+          'Reporting Period: ' + model.reportingPeriod +
+          (model.isDemo ? ' [SIMULATED DEMO DATA]' : '')
+        ));
+        left.appendChild(titleWrap);
+        header.appendChild(left);
+
+        var metaBox = el('div', 'pdf-meta');
+        metaBox.appendChild(el('div', '', 'Generated: ' + new Date(model.generatedAt).toLocaleString()));
+        if (model.sources.length) {
+          metaBox.appendChild(el('div', '', 'Sources: ' + model.sources.join(', ')));
         }
-        if (lastPeriodComparison && lastPeriodComparison.blendedDeltas) {
-          var pd = lastPeriodComparison.blendedDeltas;
-          root.appendChild(el('p', '', 'Period Shifts: Spend ' + (pd.spendDeltaPct !== null ? pd.spendDeltaPct + '%' : 'N/A') + ' | Conv ' + (pd.conversionsDeltaPct !== null ? pd.conversionsDeltaPct + '%' : 'N/A') + ' | CPA ' + (pd.cpaDeltaPct !== null ? pd.cpaDeltaPct + '%' : 'N/A')));
+        if (model.targetCpa !== null) {
+          metaBox.appendChild(el('div', '', 'Target CPA Guardrail: ' + T.formatInr(model.targetCpa)));
         }
+        header.appendChild(metaBox);
+        root.appendChild(header);
+
+        // KPI Summary Cards
+        root.appendChild(el('h2', 'pdf-h2', 'Executive KPI Summary'));
+        var kpiGrid = el('div', 'pdf-kpi-grid');
+        model.kpis.forEach(function (item) {
+          var card = el('div', 'pdf-kpi');
+          card.appendChild(el('div', 'pdf-kpi-label', item.label));
+          card.appendChild(el('div', 'pdf-kpi-val', item.value));
+          kpiGrid.appendChild(card);
+        });
+        root.appendChild(kpiGrid);
+
+        // Visual Performance Charts
+        if (model.campaigns.length) {
+          root.appendChild(el('h2', 'pdf-h2', 'Visual Performance Charts'));
+          var chartsWrap = el('div', 'pdf-charts-grid');
+          renderCharts(chartsWrap, analysis);
+          root.appendChild(chartsWrap);
+        }
+
+        // Campaign Performance Table
+        root.appendChild(el('h2', 'pdf-h2', 'Campaign Performance Breakdown'));
         var tbl = document.createElement('table');
         var thead = document.createElement('thead');
         var htr = document.createElement('tr');
-        ['Campaign', 'Channel', 'Spend', 'CTR', 'CPC', 'Conv.', 'CPA', 'ROAS', 'Flags'].forEach(function (h) { htr.appendChild(el('th', '', h)); });
+        ['Campaign', 'Channel', 'Spend', 'CTR', 'CPC', 'Conv.', 'CPA', 'ROAS', 'Diagnostic Flags'].forEach(function (h) {
+          htr.appendChild(el('th', '', h));
+        });
         thead.appendChild(htr);
         tbl.appendChild(thead);
         var tb = document.createElement('tbody');
-        analysis.campaigns.forEach(function (c) {
+        model.campaigns.forEach(function (c) {
           var tr = document.createElement('tr');
           tr.appendChild(el('td', '', c.name));
           tr.appendChild(el('td', '', c.channel));
           tr.appendChild(el('td', '', T.formatInr(c.spend)));
-          tr.appendChild(el('td', '', c.ctr + '%'));
-          tr.appendChild(el('td', '', T.formatInr(c.cpc)));
+          tr.appendChild(el('td', '', c.impressions > 0 ? (c.ctr + '%') : 'N/A'));
+          tr.appendChild(el('td', '', c.clicks > 0 ? T.formatInr(c.cpc) : 'N/A'));
           tr.appendChild(el('td', '', String(c.conversions)));
-          tr.appendChild(el('td', '', T.formatInr(c.cpa)));
-          tr.appendChild(el('td', '', c.roas + 'x'));
+          tr.appendChild(el('td', '', c.conversions > 0 && c.cpa > 0 ? T.formatInr(c.cpa) : 'N/A'));
+          tr.appendChild(el('td', '', c.revenue > 0 && c.spend > 0 ? (c.roas + 'x') : 'N/A'));
           tr.appendChild(el('td', '', c.flags.map(function (f) { return f.code; }).join(', ')));
           tb.appendChild(tr);
         });
         tbl.appendChild(tb);
         root.appendChild(tbl);
-        root.appendChild(el('h2', '', 'Prioritized Actions'));
-        var ul = document.createElement('ul');
-        T.generateRecommendations(analysis).forEach(function (r) {
-          ul.appendChild(el('li', '', '[' + r.priority + ' · ' + r.category + '] ' + r.campaign + ' — ' + r.action));
-        });
-        root.appendChild(ul);
-        root.appendChild(el('p', '', 'Attribution Caveat: Platform ROAS/CPA includes platform attribution windows; validate scaling against actual store revenue (MER) and GA4.'));
+
+        // Warnings & Data Quality Notes
+        if (model.warnings.length) {
+          var warnBox = el('div', 'pdf-warn-box');
+          warnBox.appendChild(el('strong', '', 'Data Quality & Attribution Warnings:'));
+          var wul = document.createElement('ul');
+          wul.style.margin = '4px 0 0';
+          wul.style.paddingLeft = '16px';
+          model.warnings.forEach(function (w) { wul.appendChild(el('li', '', w)); });
+          warnBox.appendChild(wul);
+          root.appendChild(warnBox);
+        }
+
+        // Marketing Intelligence Recommendations
+        root.appendChild(el('h2', 'pdf-h2', 'Marketing Intelligence Recommendations'));
+        if (!model.recommendations.length) {
+          root.appendChild(el('p', '', 'No urgent spend leaks or anomalies flagged in this snapshot.'));
+        } else {
+          model.recommendations.forEach(function (r) {
+            var rCard = el('div', 'pdf-rec-card');
+            var top = el('div', '');
+            top.appendChild(el('span', 'badge badge-' + r.priority, r.priority + ' · ' + r.category));
+            top.appendChild(el('strong', '', ' ' + r.campaign));
+            rCard.appendChild(top);
+            rCard.appendChild(el('div', '', 'Why triggered: ' + r.issue));
+            rCard.appendChild(el('div', '', 'Recommended action: ' + r.action));
+            if (r.creativeAngles && r.creativeAngles.length) {
+              var cul = document.createElement('ul');
+              r.creativeAngles.forEach(function (ang) { cul.appendChild(el('li', '', ang)); });
+              rCard.appendChild(cul);
+            }
+            root.appendChild(rCard);
+          });
+        }
+
+        // Optional Unit Economics & Period Shifts
+        if (model.unitEconomics) {
+          var ue = model.unitEconomics;
+          root.appendChild(el('h2', 'pdf-h2', 'Unit Economics Guardrails (' + ue.rtoMode.toUpperCase() + ' Mode)'));
+          var ueGrid = el('div', 'pdf-kpi-grid');
+          [
+            ['AOV', T.formatInr(ue.aov)],
+            ['Delivered Contribution', T.formatInr(ue.contribution) + ' (' + ue.contributionMarginPct + '%)'],
+            ['Delivered Rate', ue.deliveredRatePct + '%'],
+            ['Placed Max CPA', T.formatInr(ue.breakEvenCpa)],
+            ['Break-Even ROAS', Number.isFinite(ue.breakEvenRoas) ? (ue.breakEvenRoas + 'x') : 'N/A'],
+            ['Placed Target CPA', T.formatInr(ue.targetCpa)]
+          ].forEach(function (pair) {
+            var card = el('div', 'pdf-kpi');
+            card.appendChild(el('div', 'pdf-kpi-label', pair[0]));
+            card.appendChild(el('div', 'pdf-kpi-val', pair[1]));
+            ueGrid.appendChild(card);
+          });
+          root.appendChild(ueGrid);
+        }
+
+        if (model.periodComparison && model.periodComparison.blendedDeltas) {
+          var pd = model.periodComparison.blendedDeltas;
+          root.appendChild(el('h2', 'pdf-h2', 'Period-over-Period Shifts'));
+          var pdGrid = el('div', 'pdf-kpi-grid');
+          [
+            ['Spend Δ', pd.spendDeltaPct !== null ? (pd.spendDeltaPct + '%') : 'N/A'],
+            ['Conversions Δ', pd.conversionsDeltaPct !== null ? (pd.conversionsDeltaPct + '%') : 'N/A'],
+            ['Blended CPA Δ', pd.cpaDeltaPct !== null ? (pd.cpaDeltaPct + '%') : 'N/A'],
+            ['Platform ROAS Δ', pd.roasDeltaPct !== null ? (pd.roasDeltaPct + '%') : 'N/A']
+          ].forEach(function (pair) {
+            var card = el('div', 'pdf-kpi');
+            card.appendChild(el('div', 'pdf-kpi-label', pair[0]));
+            card.appendChild(el('div', 'pdf-kpi-val', pair[1]));
+            pdGrid.appendChild(card);
+          });
+          root.appendChild(pdGrid);
+        }
+
+        var pdfFoot = el('div', 'pdf-footer');
+        pdfFoot.appendChild(el('div', '', 'Attribution Caveat: Ad-platform ROAS and CPA include platform attribution windows (e.g. 1-day view); validate scaling decisions against actual store orders (MER) and GA4.'));
+        pdfFoot.appendChild(el('div', '', 'PerfOps Toolkit v2.0.0 · Generated locally on ' + new Date(model.generatedAt).toLocaleString()));
+        root.appendChild(pdfFoot);
       }
 
       function triggerPdf() {
         if (!lastAnalysis) { showToast('Load a CSV or Demo dataset first before exporting PDF.'); return; }
+        buildPrintView(
+          lastAnalysis,
+          document.getElementById('csvBrand').value || 'Account Review',
+          document.getElementById('csvPeriod').value || 'Last 7 Days'
+        );
         window.print();
       }
       document.getElementById('printPdfBtn').addEventListener('click', triggerPdf);
+      document.getElementById('printPdfBtnOverview').addEventListener('click', triggerPdf);
       document.getElementById('printPdfBtn2').addEventListener('click', triggerPdf);
       document.getElementById('printPdfBtn3').addEventListener('click', triggerPdf);
 

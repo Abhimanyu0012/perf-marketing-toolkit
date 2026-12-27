@@ -1236,12 +1236,72 @@
     };
   }
 
+  /**
+   * Build a structured PDF report model directly from existing analysis results without recalculating metrics.
+   */
+  function buildPdfReportModel(analysis, options) {
+    if (!analysis || !analysis.blended) return null;
+    const opts = options || {};
+    const b = analysis.blended;
+    const hasPlatformRevenue = b.revenue > 0;
+    const hasActualRevenue = b.actualRevenue > 0;
+    const displayRevenue = hasActualRevenue ? b.actualRevenue : (hasPlatformRevenue ? b.revenue : null);
+
+    const kpis = [
+      { key: 'spend', label: 'Total Ad Spend', value: formatInr(b.spend) },
+      {
+        key: 'revenue',
+        label: hasActualRevenue ? 'Store Revenue' : 'Platform Revenue',
+        value: displayRevenue !== null ? formatInr(displayRevenue) : 'N/A (Not tracked)'
+      },
+      {
+        key: 'roas',
+        label: 'Platform ROAS',
+        value: hasPlatformRevenue && b.spend > 0 ? (b.roas + 'x') : 'N/A'
+      },
+      {
+        key: 'cpa',
+        label: 'Blended CPA',
+        value: b.conversions > 0 && b.cpa > 0 ? formatInr(b.cpa) : 'N/A'
+      },
+      { key: 'ctr', label: 'Blended CTR', value: b.impressions > 0 ? (b.ctr + '%') : 'N/A' },
+      { key: 'conversions', label: 'Conversions', value: String(b.conversions) }
+    ];
+
+    if (b.mer !== null && b.mer !== undefined) {
+      kpis.push({ key: 'mer', label: b.merLabel || 'Blended MER', value: b.mer + 'x' });
+    }
+
+    const warnings = [];
+    if (analysis.validation) {
+      (analysis.validation.errors || []).forEach(function (e) { warnings.push('Error: ' + e); });
+      (analysis.validation.warnings || []).forEach(function (w) { warnings.push(w); });
+    }
+
+    return {
+      title: 'Performance Marketing Executive Report',
+      brand: opts.brand ? String(opts.brand).trim() : null,
+      reportingPeriod: opts.reportingPeriod ? String(opts.reportingPeriod).trim() : 'Current Snapshot',
+      generatedAt: opts.generatedAt || new Date().toISOString(),
+      isDemo: Boolean(opts.isDemo),
+      sources: Array.isArray(opts.sources) ? opts.sources.slice() : [],
+      targetCpa: analysis.targetCpa > 0 ? analysis.targetCpa : null,
+      kpis: kpis,
+      campaigns: Array.isArray(analysis.campaigns) ? analysis.campaigns : [],
+      warnings: warnings,
+      recommendations: generateRecommendations(analysis),
+      unitEconomics: opts.unitEconomics || null,
+      periodComparison: opts.periodComparison || null
+    };
+  }
+
   return {
     DEFAULT_THRESHOLDS: DEFAULT_THRESHOLDS,
     toNum: toNum,
     round: round,
     formatInr: formatInr,
     createHistorySnapshot: createHistorySnapshot,
+    buildPdfReportModel: buildPdfReportModel,
     validateEconomicsInput: validateEconomicsInput,
     calculateUnitEconomics: calculateUnitEconomics,
     planMonthlyBudget: planMonthlyBudget,
