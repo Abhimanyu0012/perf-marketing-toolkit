@@ -1295,8 +1295,364 @@
     };
   }
 
+  var CUSTOMER_CSV_TEMPLATE = [
+    'order_id,customer_id,order_date,revenue,cost',
+    'ORD-1001,CUST-01,2026-09-05,1499,520',
+    'ORD-1002,CUST-02,2026-09-12,1999,780',
+    'ORD-1003,CUST-01,2026-10-18,1299,450',
+    'ORD-1004,CUST-03,2026-10-22,1499,520',
+    'ORD-1005,CUST-01,2026-12-04,999,340'
+  ].join('\n');
+
+  function parseOrderDate(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    // Match YYYY-MM-DD or YYYY/MM/DD (with optional ISO time)
+    let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s].*)?$/);
+    let y, mo, d;
+    if (m) {
+      y = Number(m[1]);
+      mo = Number(m[2]);
+      d = Number(m[3]);
+    } else {
+      // Match DD-MM-YYYY or DD/MM/YYYY
+      m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+      if (!m) return null;
+      d = Number(m[1]);
+      mo = Number(m[2]);
+      y = Number(m[3]);
+    }
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1990 || y > 2100) return null;
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) {
+      return null;
+    }
+    return {
+      year: y,
+      month: mo,
+      day: d,
+      ym: y + '-' + String(mo).padStart(2, '0'),
+      monthIndex: y * 12 + (mo - 1),
+      iso: y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0'),
+      ms: dt.getTime()
+    };
+  }
+
+  /**
+   * Analyze customer-level order history CSV for observed LTV, repeat rate, and monthly acquisition cohorts.
+   */
+  function analyzeCustomerCohorts(input, options) {
+    const opts = options || {};
+    const projectedMultiplier = Math.max(1, toNum(opts.projectedMultiplier, 1.25));
+    const parsed = typeof input === 'string'
+      ? parseCsvWithMeta(input)
+      : { rows: Array.isArray(input) ? input : [], errors: [], warnings: [] };
+
+    const errors = parsed.errors.slice();
+    const warnings = parsed.warnings.slice();
+    const rows = parsed.rows || [];
+
+    if (rows.length > 0) {
+      const sample = rows[0];
+      const hasCustCol = pickField(sample, ['customer_id', 'Customer ID', 'customer', 'client_id', 'email_hash']) !== undefined;
+      const hasDateCol = pickField(sample, ['order_date', 'Order Date', 'date', 'created_at', 'purchase_date']) !== undefined;
+      const hasRevCol = pickField(sample, ['revenue', 'Revenue', 'total', 'order_value', 'amount', 'net_sales', 'gross_sales']) !== undefined;
+      if (!hasCustCol || !hasDateCol || !hasRevCol) {
+        errors.push('Customer CSV must include customer_id, order_date, and revenue columns.');
+      }
+    }
+
+    const seenOrderIds = new Set();
+    const seenExactRows = new Set();
+    const duplicateOrderIds = [];
+    const duplicateRecords = [];
+    const invalidRows = [];
+    const validOrders = [];
+    let hasCostData = false;
+    let costedOrdersCount = 0;
+
+    if (errors.length === 0) {
+      rows.forEach(function (row, idx) {
+        const lineNum = idx + 2;
+        const custRaw = pickField(row, ['customer_id', 'Customer ID', 'customer', 'client_id', 'email_hash']);
+        const orderIdRaw = pickField(row, ['order_id', 'Order ID', 'order', 'transaction_id', 'id']);
+        const dateRaw = pickField(row, ['order_date', 'Order Date', 'date', 'created_at', 'purchase_date']);
+        const revRaw = pickField(row, ['revenue', 'Revenue', 'total', 'order_value', 'amount', 'net_sales', 'gross_sales']);
+        const costRaw = pickField(row, ['cost', 'Cost', 'cogs', 'COGS', 'product_cost', 'unit_cost']);
+
+        const customerId = custRaw !== undefined ? String(custRaw).trim() : '';
+        const orderId = orderIdRaw !== undefined ? String(orderIdRaw).trim() : '';
+        const parsedDate = parseOrderDate(dateRaw);
+        const revCleaned = revRaw !== undefined ? String(revRaw).replace(/[₹$,\s]/g, '').trim() : '';
+        const revNum = revCleaned !== '' ? Number(revCleaned) : NaN;
+
+        if (!customerId) {
+          invalidRows.push('Row ' + lineNum + ': missing customer_id.');
+          return;
+        }
+        if (!parsedDate) {
+          invalidRows.push('Row ' + lineNum + ': invalid order_date ("' + String(dateRaw || '') + '").');
+          return;
+        }
+        if (!Number.isFinite(revNum) || revNum < 0) {
+          invalidRows.push('Row ' + lineNum + ': invalid or negative revenue ("' + String(revRaw || '') + '").');
+          return;
+        }
+
+        let costNum = null;
+        if (costRaw !== undefined && String(costRaw).trim() !== '') {
+          const parsedCost = Number(String(costRaw).replace(/[₹$,\s]/g, '').trim());
+          if (!Number.isFinite(parsedCost) || parsedCost < 0) {
+            invalidRows.push('Row ' + lineNum + ': invalid or negative cost ("' + String(costRaw) + '").');
+            return;
+          }
+          costNum = parsedCost;
+          hasCostData = true;
+        }
+
+        if (orderId) {
+          if (seenOrderIds.has(orderId)) {
+            duplicateOrderIds.push(orderId);
+            return;
+          }
+          seenOrderIds.add(orderId);
+        } else {
+          const sig = customerId + '|' + parsedDate.iso + '|' + revNum + '|' + (costNum !== null ? costNum : '');
+          if (seenExactRows.has(sig)) {
+            duplicateRecords.push('Row ' + lineNum + ' (' + customerId + ', ' + parsedDate.iso + ')');
+            return;
+          }
+          seenExactRows.add(sig);
+        }
+
+        if (costNum !== null) costedOrdersCount++;
+        validOrders.push({
+          orderId: orderId || ('AUTO-' + lineNum),
+          customerId: customerId,
+          date: parsedDate,
+          revenue: revNum,
+          cost: costNum
+        });
+      });
+    }
+
+    if (duplicateOrderIds.length) {
+      warnings.push('Removed ' + duplicateOrderIds.length + ' duplicate order_id record(s): ' + duplicateOrderIds.slice(0, 5).join(', ') + (duplicateOrderIds.length > 5 ? '…' : ''));
+    }
+    if (duplicateRecords.length) {
+      warnings.push('Removed ' + duplicateRecords.length + ' exact duplicate record(s) without order_id.');
+    }
+    if (hasCostData && costedOrdersCount < validOrders.length) {
+      warnings.push((validOrders.length - costedOrdersCount) + ' valid order(s) omitted cost; gross margin % is computed on costed orders only.');
+    }
+    if (invalidRows.length) {
+      warnings.push('Skipped ' + invalidRows.length + ' invalid row(s) (' + invalidRows.slice(0, 3).join(' ') + ').');
+    }
+    if (errors.length === 0 && validOrders.length === 0) {
+      errors.push('No valid customer orders found after validation.');
+    }
+
+    if (errors.length > 0) {
+      return {
+        validation: {
+          valid: false,
+          errors: errors,
+          warnings: warnings,
+          duplicateCount: duplicateOrderIds.length + duplicateRecords.length,
+          invalidCount: invalidRows.length
+        },
+        summary: null,
+        cohorts: [],
+        retentionCurve: []
+      };
+    }
+
+    // Aggregate per customer
+    const customers = new Map();
+    let totalRevenue = 0;
+    let totalCost = 0;
+    let costedRevenue = 0;
+    let minMs = Infinity;
+    let maxMs = -Infinity;
+    let latestMonthIndex = -Infinity;
+
+    validOrders.forEach(function (o) {
+      totalRevenue += o.revenue;
+      if (hasCostData && o.cost !== null) {
+        totalCost += o.cost;
+        costedRevenue += o.revenue;
+      }
+      if (o.date.ms < minMs) minMs = o.date.ms;
+      if (o.date.ms > maxMs) maxMs = o.date.ms;
+      if (o.date.monthIndex > latestMonthIndex) latestMonthIndex = o.date.monthIndex;
+
+      if (!customers.has(o.customerId)) {
+        customers.set(o.customerId, {
+          customerId: o.customerId,
+          orders: [],
+          acqMonthIndex: o.date.monthIndex,
+          acqYm: o.date.ym,
+          totalRevenue: 0,
+          totalCost: 0
+        });
+      }
+      const c = customers.get(o.customerId);
+      c.orders.push(o);
+      c.totalRevenue += o.revenue;
+      if (hasCostData && o.cost !== null) c.totalCost += o.cost;
+      if (o.date.monthIndex < c.acqMonthIndex) {
+        c.acqMonthIndex = o.date.monthIndex;
+        c.acqYm = o.date.ym;
+      }
+    });
+
+    const totalOrders = validOrders.length;
+    const uniqueCustomers = customers.size;
+    let repeatCustomers = 0;
+    customers.forEach(function (c) {
+      if (c.orders.length >= 2) repeatCustomers++;
+    });
+
+    const aov = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+    const repeatPurchaseRatePct = uniqueCustomers > 0 ? (repeatCustomers / uniqueCustomers) * 100 : 0;
+    const purchaseFrequency = uniqueCustomers > 0 ? totalOrders / uniqueCustomers : 0;
+    const observedLifetimeRevenue = uniqueCustomers > 0 ? totalRevenue / uniqueCustomers : 0;
+    const observedContributionLtv = hasCostData && uniqueCustomers > 0 ? (totalRevenue - totalCost) / uniqueCustomers : null;
+    const grossMarginPct = hasCostData && costedRevenue > 0 ? ((costedRevenue - totalCost) / costedRevenue) * 100 : null;
+    const observationWindowDays = Math.max(1, Math.round((maxMs - minMs) / 86400000) + 1);
+
+    const projectedRevenueLtv = observedLifetimeRevenue * projectedMultiplier;
+    const projectedContributionLtv = observedContributionLtv !== null ? observedContributionLtv * projectedMultiplier : null;
+
+    // Build monthly acquisition cohorts
+    const cohortMap = new Map();
+    customers.forEach(function (c) {
+      if (!cohortMap.has(c.acqYm)) {
+        cohortMap.set(c.acqYm, {
+          cohortMonth: c.acqYm,
+          acqMonthIndex: c.acqMonthIndex,
+          cohortSize: 0,
+          totalRevenue: 0,
+          totalCost: 0,
+          buckets: {}
+        });
+      }
+      const coh = cohortMap.get(c.acqYm);
+      coh.cohortSize++;
+      coh.totalRevenue += c.totalRevenue;
+      coh.totalCost += c.totalCost;
+
+      c.orders.forEach(function (o) {
+        const offset = o.date.monthIndex - c.acqMonthIndex;
+        if (!coh.buckets[offset]) {
+          coh.buckets[offset] = { activeSet: new Set(), orders: 0, revenue: 0 };
+        }
+        coh.buckets[offset].activeSet.add(c.customerId);
+        coh.buckets[offset].orders++;
+        coh.buckets[offset].revenue += o.revenue;
+      });
+    });
+
+    const sortedCohorts = Array.from(cohortMap.values()).sort(function (a, b) {
+      return a.acqMonthIndex - b.acqMonthIndex;
+    });
+
+    let maxCohortAge = 0;
+    const cohorts = sortedCohorts.map(function (coh) {
+      const age = latestMonthIndex - coh.acqMonthIndex;
+      if (age > maxCohortAge) maxCohortAge = age;
+
+      const months = [];
+      let runningRev = 0;
+      for (let off = 0; off <= age; off++) {
+        const b = coh.buckets[off];
+        const active = b ? b.activeSet.size : 0;
+        const rev = b ? b.revenue : 0;
+        const ords = b ? b.orders : 0;
+        runningRev += rev;
+        months.push({
+          offset: off,
+          activeCustomers: active,
+          retentionPct: round((active / coh.cohortSize) * 100, 1),
+          orders: ords,
+          revenue: round(rev, 2),
+          cumulativeLtvRevenue: round(runningRev / coh.cohortSize, 2)
+        });
+      }
+
+      return {
+        cohortMonth: coh.cohortMonth,
+        cohortSize: coh.cohortSize,
+        maxOffset: age,
+        totalRevenue: round(coh.totalRevenue, 2),
+        observedLtvRevenue: round(coh.totalRevenue / coh.cohortSize, 2),
+        observedLtvContribution: hasCostData ? round((coh.totalRevenue - coh.totalCost) / coh.cohortSize, 2) : null,
+        months: months
+      };
+    });
+
+    // Overall age-weighted retention & cumulative LTV curve
+    const retentionCurve = [];
+    for (let off = 0; off <= maxCohortAge; off++) {
+      let eligibleCustomers = 0;
+      let activeSum = 0;
+      let cumRevSum = 0;
+      cohorts.forEach(function (coh) {
+        if (coh.maxOffset >= off) {
+          eligibleCustomers += coh.cohortSize;
+          const m = coh.months[off];
+          activeSum += m.activeCustomers;
+          cumRevSum += m.cumulativeLtvRevenue * coh.cohortSize;
+        }
+      });
+      retentionCurve.push({
+        offset: off,
+        label: 'M' + off,
+        eligibleCustomers: eligibleCustomers,
+        activeCustomers: activeSum,
+        retentionPct: eligibleCustomers > 0 ? round((activeSum / eligibleCustomers) * 100, 1) : 0,
+        cumulativeLtvRevenue: eligibleCustomers > 0 ? round(cumRevSum / eligibleCustomers, 2) : 0
+      });
+    }
+
+    return {
+      validation: {
+        valid: true,
+        errors: [],
+        warnings: warnings,
+        duplicateCount: duplicateOrderIds.length + duplicateRecords.length,
+        invalidCount: invalidRows.length,
+        validOrderCount: totalOrders
+      },
+      summary: {
+        totalOrders: totalOrders,
+        uniqueCustomers: uniqueCustomers,
+        repeatCustomers: repeatCustomers,
+        hasCostData: hasCostData,
+        totalRevenue: round(totalRevenue, 2),
+        totalCost: hasCostData ? round(totalCost, 2) : null,
+        grossMarginPct: grossMarginPct !== null ? round(grossMarginPct, 1) : null,
+        aov: round(aov, 2),
+        repeatPurchaseRatePct: round(repeatPurchaseRatePct, 1),
+        purchaseFrequency: round(purchaseFrequency, 2),
+        observedLifetimeRevenue: round(observedLifetimeRevenue, 2),
+        observedContributionLtv: observedContributionLtv !== null ? round(observedContributionLtv, 2) : null,
+        projectedMultiplier: projectedMultiplier,
+        projectedRevenueLtv: round(projectedRevenueLtv, 2),
+        projectedContributionLtv: projectedContributionLtv !== null ? round(projectedContributionLtv, 2) : null,
+        observationWindowDays: observationWindowDays,
+        firstOrderDate: new Date(minMs).toISOString().slice(0, 10),
+        lastOrderDate: new Date(maxMs).toISOString().slice(0, 10)
+      },
+      cohorts: cohorts,
+      retentionCurve: retentionCurve,
+      orders: validOrders
+    };
+  }
+
   return {
     DEFAULT_THRESHOLDS: DEFAULT_THRESHOLDS,
+    CUSTOMER_CSV_TEMPLATE: CUSTOMER_CSV_TEMPLATE,
     toNum: toNum,
     round: round,
     formatInr: formatInr,
@@ -1309,6 +1665,7 @@
     parseCsv: parseCsv,
     analyzeCampaigns: analyzeCampaigns,
     analyzeMultipleSources: analyzeMultipleSources,
+    analyzeCustomerCohorts: analyzeCustomerCohorts,
     compareTwoCampaigns: compareTwoCampaigns,
     comparePeriods: comparePeriods,
     generateRecommendations: generateRecommendations,

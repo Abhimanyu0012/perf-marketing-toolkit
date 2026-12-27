@@ -761,6 +761,54 @@
       z-index: 35;
     }
 
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .filter-bar input, .filter-bar select {
+      width: auto;
+      min-width: 135px;
+      padding: 6px 9px;
+      font-size: 0.8rem;
+    }
+
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(16, 31, 26, 0.58);
+      z-index: 120;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+    }
+    .modal-box h3 { margin: 0 0 8px; font-size: 1.04rem; }
+    .modal-box p { margin: 0 0 14px; font-size: 0.84rem; color: var(--muted); }
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
     @media (max-width: 960px) {
       .sidebar {
         position: fixed;
@@ -822,7 +870,7 @@
         -webkit-print-color-adjust: exact;
       }
       body { background: #ffffff !important; color: #0f172a !important; font-size: 10pt; }
-      .sidebar, .topbar, .workspace-bar, .content-wrap > *:not(#printOnlyReport), .toast, .chart-tooltip, .sidebar-backdrop, footer {
+      .sidebar, .topbar, .workspace-bar, .content-wrap > *:not(#printOnlyReport), .toast, .chart-tooltip, .sidebar-backdrop, .modal-backdrop, footer {
         display: none !important;
       }
       .app-shell, .main-col, .content-wrap { display: block !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
@@ -968,6 +1016,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
           <span class="nav-label">5. UTM Builder &amp; QA</span>
         </button>
+        <button type="button" class="nav-btn" data-tab="cohorts">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="nav-label">6. Customer LTV &amp; Cohorts</span>
+        </button>
 
         <div class="nav-group-label">Documentation</div>
         <button type="button" class="nav-btn" data-tab="help">
@@ -1011,14 +1063,15 @@
             <select id="clientSelect" aria-label="Select saved client workspace"></select>
             <input type="text" id="newClientName" placeholder="Client name..." aria-label="New or existing client name">
             <button type="button" class="btn" id="saveClientBtn">Save / Update</button>
+            <button type="button" class="btn" id="renameClientBtn">Rename</button>
             <button type="button" class="btn" id="deleteClientBtn">Delete</button>
-            <button type="button" class="btn" id="exportClientsBtn">Export JSON</button>
+            <button type="button" class="btn" id="exportClientsBtn">Export Backup JSON</button>
             <label class="btn" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; flex-direction:row;">
-              Import JSON
+              Import Backup JSON
               <input type="file" id="importClientsFile" accept=".json,application/json" style="display:none;">
             </label>
           </div>
-          <span id="workspaceStatus" class="note" style="margin:0;">Saved in browser only (<code>localStorage</code>).</span>
+          <span id="workspaceStatus" class="note" style="margin:0;">Initializing IndexedDB workspace store…</span>
         </section>
 
         <!-- VIEW 0: OVERVIEW DASHBOARD -->
@@ -1048,7 +1101,8 @@
                 </div>
                 <div class="btn-row" style="margin-bottom:0;">
                   <button type="button" class="btn btn-ok" id="printPdfBtnOverview">Export PDF</button>
-                  <button type="button" class="btn" id="saveHistoryBtn">Save Snapshot to History</button>
+                  <input type="text" id="saveReportTitle" placeholder="Report title (optional)..." aria-label="Report title" style="width:185px; padding:6px 10px; font-size:0.81rem;">
+                  <button type="button" class="btn" id="saveHistoryBtn">Save Report</button>
                   <button type="button" class="btn" id="clearDataBtn">Clear Loaded CSV</button>
                 </div>
               </div>
@@ -1057,22 +1111,49 @@
             </div>
           </div>
 
-          <div class="card" id="historyCard" style="display:none;">
+          <div class="card" id="historyCard">
             <div class="card-head">
-              <h2>Recent Analysis History (Saved Locally)</h2>
-              <button type="button" class="btn" id="clearHistoryBtn">Clear History</button>
+              <div>
+                <h2>Saved Reports &amp; Analysis Library</h2>
+                <span class="note" id="storageBackendNote" style="margin:0;">Stored locally in IndexedDB</span>
+              </div>
+              <button type="button" class="btn" id="clearHistoryBtn">Clear Saved Reports</button>
             </div>
-            <div class="table-wrap">
+            <div class="filter-bar" aria-label="Filter saved reports">
+              <input type="search" id="reportSearchInput" placeholder="Search report title or client..." aria-label="Search saved reports" style="flex:1; min-width:175px;">
+              <select id="reportClientFilter" aria-label="Filter by client workspace"><option value="all">All Clients</option></select>
+              <select id="reportTypeFilter" aria-label="Filter by report type">
+                <option value="all">All Report Types</option>
+                <option value="ad-analysis">Campaign Analysis</option>
+                <option value="unit-economics">Unit Economics</option>
+                <option value="cohort-analysis">Customer LTV &amp; Cohorts</option>
+                <option value="intelligence">Marketing Intelligence</option>
+              </select>
+              <select id="reportDateFilter" aria-label="Filter by date range">
+                <option value="all">All Dates</option>
+                <option value="today">Today</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="30d">Last 30 Days</option>
+              </select>
+              <input type="date" id="reportDateFrom" aria-label="From date" title="From date">
+              <input type="date" id="reportDateTo" aria-label="To date" title="To date">
+              <button type="button" class="btn" id="resetReportFiltersBtn">Reset Filters</button>
+            </div>
+            <div id="historyEmptyState" class="empty-state" style="padding:20px; margin-bottom:0;">
+              <h3 id="historyEmptyTitle">No Saved Reports Yet</h3>
+              <p id="historyEmptyDesc" style="margin-bottom:0;">Save Campaign Analysis, Unit Economics, Customer Cohort LTV, or Marketing Intelligence reports under any client workspace to reopen them anytime.</p>
+            </div>
+            <div class="table-wrap" id="historyTableWrap" style="display:none;">
               <table>
                 <thead>
                   <tr>
-                    <th>Saved At</th>
-                    <th>Brand / Label</th>
-                    <th>Spend</th>
-                    <th>Conv.</th>
-                    <th>CPA</th>
-                    <th>ROAS / MER</th>
-                    <th>Action</th>
+                    <th>Updated</th>
+                    <th>Report Title</th>
+                    <th>Client / Type</th>
+                    <th>Spend / Rev / AOV</th>
+                    <th>Conv. / Cust. / CPA</th>
+                    <th>ROAS / LTV / Flags</th>
+                    <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody id="historyBody"></tbody>
@@ -1103,6 +1184,10 @@
                 <div><h3>5. UTM Builder &amp; QA</h3><p>Build lowercase GA4-clean URLs with Meta/Google dynamic parameters and verify tracking QA.</p></div>
                 <button type="button" class="btn" data-jump="utm">Open UTM &amp; QA →</button>
               </div>
+              <div class="quick-card">
+                <div><h3>6. Customer LTV &amp; Cohorts</h3><p>Upload order history CSVs to compute repeat rate, observed LTV, and monthly cohort retention.</p></div>
+                <button type="button" class="btn" data-jump="cohorts">Open Cohort Analytics →</button>
+              </div>
             </div>
           </div>
         </section>
@@ -1112,6 +1197,7 @@
           <div class="btn-row">
             <button type="button" class="btn" id="presetD2c">Preset: Simulated D2C (₹1,499 AOV)</button>
             <button type="button" class="btn" id="presetLead">Preset: Simulated Local Service (₹2,500 Value)</button>
+            <button type="button" class="btn btn-ok" id="saveEconReportBtn">Save Unit Economics Report</button>
           </div>
 
           <div class="grid-2">
@@ -1197,7 +1283,10 @@
           <div class="card">
             <div class="card-head">
               <h2>Ad CSV Analyzer, Visual Charts &amp; MER</h2>
-              <button type="button" class="btn btn-ok" id="printPdfBtn2">Export PDF Report</button>
+              <div class="btn-row" style="margin-bottom:0;">
+                <button type="button" class="btn" id="saveCsvReportBtn" style="display:none;">Save Campaign Report</button>
+                <button type="button" class="btn btn-ok" id="printPdfBtn2">Export PDF Report</button>
+              </div>
             </div>
             <div class="drop-zone" id="csvDropZone">
               <strong>Drag &amp; drop one or more Meta Ads Manager or Google Ads CSV/TSV exports here</strong><br>
@@ -1360,6 +1449,7 @@
             <div class="card-head">
               <h2>Weekly Agency Report</h2>
               <div class="btn-row" style="margin-bottom:0;">
+                <button type="button" class="btn btn-ok" id="saveIntelReportBtn">Save Intelligence Report</button>
                 <button type="button" class="btn" id="copyReportBtn">Copy Markdown</button>
                 <button type="button" class="btn" id="downloadMdBtn">Download .md</button>
                 <button type="button" class="btn btn-primary" id="printPdfBtn3">Export PDF</button>
@@ -1430,6 +1520,61 @@
           </div>
         </section>
 
+        <!-- TAB 6: CUSTOMER LTV & COHORT ANALYTICS -->
+        <section id="tab-cohorts" class="panel">
+          <div class="card">
+            <div class="card-head">
+              <h2>Customer Order History Import &amp; Cohort Analytics</h2>
+              <button type="button" class="btn" id="downloadCohortTplBtn">Download Sample CSV Template</button>
+            </div>
+            <div class="drop-zone" id="cohortDropZone">
+              <strong>Upload a customer order CSV</strong> (<code>order_id, customer_id, order_date, revenue, cost</code>)<br>
+              <span>Validates dates &amp; duplicates by <code>order_id</code>. Cost column is optional for contribution LTV.</span>
+            </div>
+            <div class="btn-row">
+              <label class="btn btn-primary" style="cursor:pointer; flex-direction:row;">
+                Upload Orders CSV
+                <input type="file" id="cohortCsvFile" accept=".csv,.tsv,.txt,text/csv" style="display:none;">
+              </label>
+              <button type="button" class="btn" id="loadCohortDemoBtn">Load Demo Orders (30 Orders)</button>
+              <button type="button" class="btn btn-ok" id="saveCohortReportBtn" style="display:none;">Save Cohort Report</button>
+            </div>
+            <div class="form-grid" style="max-width:440px; margin-bottom:10px;">
+              <label><span class="label-row">Projected Future Multiplier (x)<span class="tip" title="Conservative horizon multiplier applied to Observed LTV to estimate future LTV. Clearly separated from observed history.">?</span></span>
+                <input type="number" id="cohortMultiplier" value="1.25" min="1" max="5" step="0.05">
+              </label>
+            </div>
+            <div id="cohortStatusBar" class="note">No customer order CSV loaded yet.</div>
+
+            <div id="cohortEmptyState" class="empty-state" style="padding:22px; margin-top:12px;">
+              <h3>Analyze Real Customer Retention &amp; LTV</h3>
+              <p style="margin-bottom:0;">Download the sample CSV template, upload your Shopify/WooCommerce order export, or click <strong>Load Demo Orders</strong> to inspect monthly acquisition cohorts.</p>
+            </div>
+
+            <div id="cohortResultsWrap" style="display:none; margin-top:14px;">
+              <div class="card-head">
+                <span class="kicker">Observed Customer Metrics (Historical Window)</span>
+                <span class="badge badge-win" id="cohortWindowBadge"></span>
+              </div>
+              <div class="kpi-grid" id="cohortObservedKpis"></div>
+
+              <div class="card-head" style="margin-top:18px;">
+                <span class="kicker">Projected Future LTV (Modelled Estimate — Not Observed)</span>
+                <span class="badge badge-medium">Future Estimate (Heuristic Multiplier)</span>
+              </div>
+              <p class="note" style="margin-top:0; margin-bottom:10px;">
+                <strong>Strict distinction:</strong> Metrics above reflect <em>observed historical customer orders</em> inside your CSV date window. Metrics below are speculative forward estimates calculated by multiplying observed LTV — never treat projected LTV as recorded cash collected.
+              </p>
+              <div class="kpi-grid" id="cohortProjectedKpis"></div>
+
+              <div class="charts-grid" id="cohortCharts"></div>
+
+              <h2 style="margin-top:18px;">Monthly Acquisition Cohorts (Retention % &amp; Cumulative LTV)</h2>
+              <div class="table-wrap" id="cohortTableWrap"></div>
+            </div>
+          </div>
+        </section>
+
         <!-- ABOUT & HELP VIEW -->
         <section id="tab-help" class="panel">
           <div class="grid-2">
@@ -1449,6 +1594,17 @@
                 <li><strong>Google Ads:</strong> Campaigns → Download → <code>.csv</code> or <code>.tsv</code>. Report header banners and <code>Total:</code> rows are handled automatically.</li>
               </ul>
             </div>
+          </div>
+          <div class="card">
+            <h2>Backup, Restore &amp; Storage Migration</h2>
+            <p class="note" style="margin-top:0; font-size:0.86rem;">
+              Client workspaces and saved campaign/cohort reports are stored privately in your browser using <strong>IndexedDB</strong> (with automatic fallback if restricted). Legacy <code>localStorage</code> profiles and history are automatically migrated once without deleting your old data.
+            </p>
+            <ul style="margin:0; padding-left:18px; font-size:0.85rem; color:var(--muted);">
+              <li><strong>Backup:</strong> Click <strong>Export Backup JSON</strong> in the Client Workspace bar to download a full v2 backup (<code>profiles + saved reports</code>).</li>
+              <li><strong>Restore:</strong> Click <strong>Import Backup JSON</strong> to restore a v2 backup or a legacy v1 profile JSON file on any browser.</li>
+              <li><strong>Cloud &amp; Live Ad APIs (Roadmap):</strong> Live Meta/Google/GA4 OAuth sync and multi-user cloud workspaces require a backend server and official developer approvals. See <code>docs/ARCHITECTURE_AND_ROADMAP.md</code>.</li>
+            </ul>
           </div>
           <div class="card">
             <h2>Formula Glossary</h2>
@@ -1471,23 +1627,40 @@
     </div>
   </div>
 
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal-box">
+      <h3 id="confirmModalTitle">Confirm Action</h3>
+      <p id="confirmModalDesc"></p>
+      <div id="confirmModalInputWrap" style="display:none; margin-bottom:12px;">
+        <label>New Name
+          <input type="text" id="confirmModalInput" style="margin-top:4px;">
+        </label>
+      </div>
+      <div class="modal-actions" id="confirmModalActions"></div>
+    </div>
+  </div>
+
   <div class="chart-tooltip" id="chartTooltip"></div>
   <div class="toast" id="toastMsg" role="status" aria-live="polite"></div>
 
-  <script src="./src/metrics.js?v=2.1.0"></script>
+  <script src="./src/metrics.js?v=2.2.0"></script>
+  <script src="./src/storage.js?v=2.2.0"></script>
   <script>
     (function () {
       'use strict';
       var T = window.PerfToolkit;
+      var S = window.PerfStorage;
+      var store = S.createWorkspaceStore();
 
       var VIEW_META = {
-        overview: { title: 'Performance Overview', desc: 'High-level account KPIs, visual trends, recent analysis history, and quick tool access.' },
+        overview: { title: 'Performance Overview', desc: 'High-level account KPIs, visual trends, saved reports, and quick tool access.' },
         econ: { title: 'Unit Economics & Budget Planner', desc: 'Model Indian D2C COD/RTO reality, GST Input Tax Credit, multi-SKU margins, and monthly MER budgets.' },
         csv: { title: 'Ad CSV Diagnostics, Charts & MER', desc: 'Upload one or multiple Meta/Google CSVs, inspect charts, and configure all 10 diagnostic rules.' },
         compare: { title: 'Campaign & Date Comparison', desc: 'Compare two campaigns head-to-head or track week-over-week shifts matched by Campaign ID.' },
         intel: { title: 'Marketing Intelligence & Reports', desc: 'Prioritized P0–P2 fixes, creative concept briefs, Weekly Markdown/PDF export, and optional BYOK AI.' },
         utm: { title: 'UTM Governance Builder & QA', desc: 'Generate lowercase GA4-clean URLs with dynamic ad parameters and verify pre-launch tracking.' },
-        help: { title: 'About, Privacy & Formula Guide', desc: 'How local processing works, how to export real CSVs, and definitions for every guardrail.' }
+        cohorts: { title: 'Customer LTV & Cohort Analytics', desc: 'Analyze customer order CSVs for repeat rate, observed vs. projected LTV, and monthly acquisition cohorts.' },
+        help: { title: 'About, Privacy & Formula Guide', desc: 'How local IndexedDB persistence works, backup/restore steps, and formula definitions.' }
       };
 
       var SAMPLE_META_CSV = [
@@ -1517,13 +1690,45 @@
         'Search_Brand_Terms_Protect (Simulated),Google Ads,1500,2800,140,22,0,168'
       ].join('\n');
 
+      var SAMPLE_CUSTOMER_CSV = [
+        'order_id,customer_id,order_date,revenue,cost',
+        'MG-1001,C-001,2026-08-03,1499,520',
+        'MG-1002,C-002,2026-08-07,1999,780',
+        'MG-1003,C-003,2026-08-11,1499,520',
+        'MG-1004,C-004,2026-08-19,999,340',
+        'MG-1005,C-005,2026-08-24,2499,920',
+        'MG-1006,C-006,2026-09-02,1499,520',
+        'MG-1007,C-001,2026-09-08,1299,450',
+        'MG-1008,C-007,2026-09-10,1999,780',
+        'MG-1009,C-008,2026-09-14,1499,520',
+        'MG-1010,C-002,2026-09-21,899,310',
+        'MG-1011,C-009,2026-09-25,1799,640',
+        'MG-1012,C-010,2026-10-03,1499,520',
+        'MG-1013,C-003,2026-10-06,1999,780',
+        'MG-1014,C-011,2026-10-12,1499,520',
+        'MG-1015,C-006,2026-10-15,1299,450',
+        'MG-1016,C-012,2026-10-20,2499,920',
+        'MG-1017,C-001,2026-10-27,1599,560',
+        'MG-1018,C-013,2026-11-02,1499,520',
+        'MG-1019,C-014,2026-11-05,1999,780',
+        'MG-1020,C-007,2026-11-11,1499,520',
+        'MG-1021,C-015,2026-11-16,1299,450',
+        'MG-1022,C-010,2026-11-22,1999,780',
+        'MG-1023,C-002,2026-11-28,1499,520',
+        'MG-1024,C-016,2026-12-01,1499,520',
+        'MG-1025,C-017,2026-12-04,2499,920',
+        'MG-1026,C-013,2026-12-09,1299,450',
+        'MG-1027,C-018,2026-12-12,1499,520',
+        'MG-1028,C-001,2026-12-18,1999,780',
+        'MG-1029,C-019,2026-12-21,1799,640',
+        'MG-1030,C-011,2026-12-24,999,340'
+      ].join('\n');
+
       var DEFAULT_PROFILES = {
         'MotoGear D2C (Simulated)': { aov: 1499, cogs: 520, shipping: 90, packaging: 20, pay: 2, rto: 8, rtoMode: 'cod', codShare: 60, codRto: 15, prepaidReturn: 2, codFee: 25, rtoShip: 135, gst: 12, cogsGst: 12, itc: false, profit: 200, repeat: 1.5, targetCpa: 420 },
         'Local Service Lead-Gen (Simulated)': { aov: 2500, cogs: 900, shipping: 0, packaging: 0, pay: 0, rto: 0, rtoMode: 'simple', codShare: 0, codRto: 0, prepaidReturn: 0, codFee: 0, rtoShip: 0, gst: 18, cogsGst: 18, itc: true, profit: 600, repeat: 1.3, targetCpa: 350 }
       };
 
-      var STORAGE_KEY = 'pmt_client_profiles_v1';
-      var HISTORY_KEY = 'pmt_analysis_history_v1';
       var THEME_KEY = 'pmt_theme_v1';
 
       // Start empty so Overview displays no fake metrics until user uploads CSV or clicks Load Demo
@@ -1533,6 +1738,10 @@
       var lastAnalysis = null;
       var lastEconResult = null;
       var lastPeriodComparison = null;
+      var cohortCsvText = '';
+      var cohortIsDemo = false;
+      var lastCohortAnalysis = null;
+      var cachedCustomProfiles = {};
       var toastTimer = null;
 
       function el(tag, className, text) {
@@ -1628,26 +1837,90 @@
         document.getElementById('sidebarBackdrop').classList.remove('open');
       });
 
-      // Client Workspaces
+      // Client Workspaces (IndexedDB via PerfStorage with automatic localStorage migration)
       function setWorkspaceStatus(msg, tone) {
         var elStatus = document.getElementById('workspaceStatus');
         elStatus.textContent = msg;
         elStatus.className = 'note ' + (tone || '');
       }
 
-      function getSavedProfiles() {
-        try {
-          var raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return {};
-          var parsed = JSON.parse(raw);
-          return parsed && typeof parsed === 'object' ? parsed : {};
-        } catch (e) {
-          setWorkspaceStatus('Could not read browser storage: ' + e.message, 'warn');
-          return {};
+      function showChoiceModal(opts) {
+        var modal = document.getElementById('confirmModal');
+        var titleEl = document.getElementById('confirmModalTitle');
+        var descEl = document.getElementById('confirmModalDesc');
+        var inpWrap = document.getElementById('confirmModalInputWrap');
+        var inpEl = document.getElementById('confirmModalInput');
+        var actionsEl = document.getElementById('confirmModalActions');
+
+        titleEl.textContent = opts.title || 'Confirm Action';
+        descEl.textContent = opts.message || '';
+        if (opts.withInput) {
+          inpWrap.style.display = 'block';
+          inpEl.value = opts.initialValue || '';
+        } else {
+          inpWrap.style.display = 'none';
+          inpEl.value = '';
         }
+
+        actionsEl.textContent = '';
+        return new Promise(function (resolve) {
+          function finish(val) {
+            modal.classList.remove('open');
+            resolve(val);
+          }
+          (opts.choices || []).forEach(function (ch) {
+            var b = el('button', 'btn ' + (ch.btnClass || ''), ch.label);
+            b.type = 'button';
+            b.addEventListener('click', function () {
+              if (ch.requiresInput && !inpEl.value.trim()) {
+                inpEl.focus();
+                return;
+              }
+              finish(opts.withInput && ch.value === 'submit' ? inpEl.value.trim() : ch.value);
+            });
+            actionsEl.appendChild(b);
+          });
+          modal.classList.add('open');
+          if (opts.withInput) setTimeout(function () { inpEl.focus(); inpEl.select(); }, 20);
+        });
       }
 
-      function getProfiles() { return Object.assign({}, DEFAULT_PROFILES, getSavedProfiles()); }
+      function saveReportSafely(reportPayload, opts) {
+        var cleanClient = reportPayload.clientName || document.getElementById('clientSelect').value || 'Default Workspace';
+        var payload = Object.assign({}, reportPayload, { clientName: cleanClient });
+        return store.findReportConflict(payload.title, payload.clientName)
+          .then(function (existing) {
+            if (!existing) {
+              return store.saveReport(payload);
+            }
+            if (opts && opts.silentCopy) {
+              return store.saveReport(Object.assign({}, payload, {
+                id: 'rep-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+                title: payload.title + ' (' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ')'
+              }));
+            }
+            return showChoiceModal({
+              title: 'Report Title Already Exists',
+              message: 'A saved report titled "' + existing.title + '" already exists under "' + payload.clientName + '". Avoid accidental overwrites by choosing how to proceed:',
+              choices: [
+                { label: 'Cancel', value: 'cancel' },
+                { label: 'Save as New Copy', value: 'copy', btnClass: 'btn-primary' },
+                { label: 'Overwrite Existing', value: 'overwrite', btnClass: 'btn-danger' }
+              ]
+            }).then(function (choice) {
+              if (choice === 'cancel') return null;
+              if (choice === 'overwrite') {
+                return store.saveReport(Object.assign({}, payload, { id: existing.id, createdAt: existing.createdAt }), { allowOverwrite: true });
+              }
+              return store.saveReport(Object.assign({}, payload, {
+                id: 'rep-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+                title: payload.title + ' (Copy ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')'
+              }));
+            });
+          });
+      }
+
+      function getProfiles() { return Object.assign({}, DEFAULT_PROFILES, cachedCustomProfiles); }
 
       function refreshClientDropdown(selectedName) {
         var profiles = getProfiles();
@@ -1659,6 +1932,20 @@
           if (name === selectedName) opt.selected = true;
           select.appendChild(opt);
         });
+        var filterSel = document.getElementById('reportClientFilter');
+        if (filterSel) {
+          var prevFilter = filterSel.value || 'all';
+          filterSel.textContent = '';
+          var allOpt = el('option', '', 'All Clients');
+          allOpt.value = 'all';
+          filterSel.appendChild(allOpt);
+          Object.keys(profiles).forEach(function (name) {
+            var fOpt = el('option', '', name);
+            fOpt.value = name;
+            if (name === prevFilter) fOpt.selected = true;
+            filterSel.appendChild(fOpt);
+          });
+        }
       }
 
       function readCurrentProfileFromForm() {
@@ -1730,15 +2017,47 @@
       document.getElementById('saveClientBtn').addEventListener('click', function () {
         var name = document.getElementById('newClientName').value.trim() || document.getElementById('clientSelect').value;
         if (!name) { setWorkspaceStatus('Enter a client name first.', 'warn'); return; }
-        try {
-          var saved = getSavedProfiles();
-          saved[name] = readCurrentProfileFromForm();
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-          document.getElementById('newClientName').value = '';
-          refreshClientDropdown(name);
-          setWorkspaceStatus('Saved "' + name + '".', 'ok');
-          showToast('Saved workspace: ' + name);
-        } catch (e) { setWorkspaceStatus('Save failed: ' + e.message, 'danger'); }
+        store.saveProfile(name, readCurrentProfileFromForm())
+          .then(function () { return store.listProfiles(); })
+          .then(function (all) {
+            cachedCustomProfiles = all;
+            document.getElementById('newClientName').value = '';
+            refreshClientDropdown(name);
+            setWorkspaceStatus('Saved "' + name + '" to IndexedDB.', 'ok');
+            showToast('Saved workspace: ' + name);
+          })
+          .catch(function (e) { setWorkspaceStatus(e.message, 'danger'); });
+      });
+      document.getElementById('renameClientBtn').addEventListener('click', function () {
+        var oldName = document.getElementById('clientSelect').value;
+        if (Object.prototype.hasOwnProperty.call(DEFAULT_PROFILES, oldName)) {
+          setWorkspaceStatus('Built-in simulated presets cannot be renamed.', 'warn');
+          showToast('Create/save a custom client before renaming');
+          return;
+        }
+        showChoiceModal({
+          title: 'Rename Client Workspace',
+          message: 'Rename "' + oldName + '" and move all its saved reports to the new client name.',
+          withInput: true,
+          initialValue: oldName,
+          choices: [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Rename Client', value: 'submit', requiresInput: true, btnClass: 'btn-primary' }
+          ]
+        }).then(function (newName) {
+          if (!newName || newName === 'cancel') return;
+          return store.renameProfile(oldName, newName)
+            .then(function (res) {
+              return store.listProfiles().then(function (all) {
+                cachedCustomProfiles = all;
+                refreshClientDropdown(newName);
+                return renderSavedReports().then(function () {
+                  setWorkspaceStatus('Renamed "' + oldName + '" → "' + newName + '" (' + res.reportsUpdated + ' report(s) updated).', 'ok');
+                  showToast('Renamed client to ' + newName);
+                });
+              });
+            });
+        }).catch(function (e) { setWorkspaceStatus(e.message, 'danger'); showToast(e.message); });
       });
       document.getElementById('deleteClientBtn').addEventListener('click', function () {
         var name = document.getElementById('clientSelect').value;
@@ -1746,44 +2065,81 @@
           setWorkspaceStatus('Built-in simulated presets cannot be deleted.', 'warn');
           return;
         }
-        try {
-          var saved = getSavedProfiles();
-          delete saved[name];
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-          var fallback = Object.keys(DEFAULT_PROFILES)[0];
-          refreshClientDropdown(fallback);
-          applyProfile(fallback);
-          setWorkspaceStatus('Deleted "' + name + '".', 'ok');
-        } catch (e) { setWorkspaceStatus('Delete failed: ' + e.message, 'danger'); }
+        showChoiceModal({
+          title: 'Delete Client Workspace?',
+          message: 'Are you sure you want to delete saved workspace profile "' + name + '"? Existing saved reports remain in your Saved Reports library unless deleted individually.',
+          choices: [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Delete Client', value: 'confirm', btnClass: 'btn-danger' }
+          ]
+        }).then(function (choice) {
+          if (choice !== 'confirm') return;
+          return store.deleteProfile(name)
+            .then(function () { return store.listProfiles(); })
+            .then(function (all) {
+              cachedCustomProfiles = all;
+              var fallback = Object.keys(DEFAULT_PROFILES)[0];
+              refreshClientDropdown(fallback);
+              applyProfile(fallback);
+              setWorkspaceStatus('Deleted "' + name + '".', 'ok');
+              showToast('Deleted client: ' + name);
+            });
+        }).catch(function (e) { setWorkspaceStatus('Delete failed: ' + e.message, 'danger'); });
       });
       document.getElementById('exportClientsBtn').addEventListener('click', function () {
-        var blob = new Blob([JSON.stringify(getSavedProfiles(), null, 2)], { type: 'application/json' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = 'agency-client-workspaces.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showToast('Exported client workspaces JSON');
+        store.exportBackupJson()
+          .then(function (backup) {
+            var blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'perfops-workspace-backup-v2.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('Exported full workspace backup JSON');
+          })
+          .catch(function (e) { setWorkspaceStatus('Backup failed: ' + e.message, 'danger'); });
       });
       document.getElementById('importClientsFile').addEventListener('change', function (e) {
         var file = e.target.files && e.target.files[0];
         if (!file) return;
         var reader = new FileReader();
         reader.onload = function (ev) {
-          try {
-            var imported = JSON.parse(String(ev.target.result || '{}'));
-            if (!imported || typeof imported !== 'object' || Array.isArray(imported)) throw new Error('Expected JSON object.');
-            var saved = Object.assign({}, getSavedProfiles(), imported);
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-            var first = Object.keys(imported)[0] || Object.keys(DEFAULT_PROFILES)[0];
-            refreshClientDropdown(first);
-            applyProfile(first);
-            setWorkspaceStatus('Imported ' + Object.keys(imported).length + ' workspace(s).', 'ok');
-            showToast('Imported workspaces');
-          } catch (err) { setWorkspaceStatus('Invalid JSON: ' + err.message, 'danger'); }
+          var rawJson = String(ev.target.result || '{}');
+          var preview = S.validateBackupPayload(rawJson);
+          if (!preview.valid) {
+            setWorkspaceStatus('Invalid backup JSON: ' + preview.errors.join(' '), 'danger');
+            showToast('Invalid backup file');
+            return;
+          }
+          var pCount = Object.keys(preview.profiles).length;
+          var rCount = preview.reports.length;
+          showChoiceModal({
+            title: 'Restore Workspace Backup',
+            message: 'Backup contains ' + pCount + ' client profile(s) and ' + rCount + ' saved report(s) [' + preview.format + ']. Choose Merge (preserves existing items without overwriting) or Replace:',
+            choices: [
+              { label: 'Cancel', value: 'cancel' },
+              { label: 'Merge Safely', value: 'merge', btnClass: 'btn-primary' },
+              { label: 'Replace Workspace', value: 'replace', btnClass: 'btn-danger' }
+            ]
+          }).then(function (mode) {
+            if (mode !== 'merge' && mode !== 'replace') return;
+            return store.importBackupJson(rawJson, mode)
+              .then(function (res) {
+                return store.listProfiles().then(function (all) {
+                  cachedCustomProfiles = all;
+                  var first = Object.keys(all)[0] || Object.keys(DEFAULT_PROFILES)[0];
+                  refreshClientDropdown(first);
+                  applyProfile(first);
+                  return renderSavedReports().then(function () {
+                    setWorkspaceStatus('Restored ' + res.importedProfiles + ' profile(s) & ' + res.importedReports + ' report(s) [' + mode + '].', 'ok');
+                    showToast('Restored workspace backup');
+                  });
+                });
+              });
+          }).catch(function (err) { setWorkspaceStatus('Backup restore failed: ' + err.message, 'danger'); showToast(err.message); });
         };
         reader.readAsText(file);
         e.target.value = '';
@@ -2002,79 +2358,382 @@
         };
       }
 
-      // History Storage (only real or explicitly saved snapshots)
-      function getHistory() {
-        try {
-          var arr = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-          return Array.isArray(arr) ? arr : [];
-        } catch (e) { return []; }
-      }
-
+      // Saved Reports & Analysis Library (IndexedDB via PerfStorage)
       function saveHistorySnapshot(auto) {
         if (!lastAnalysis || !loadedSources.length) return;
+        var customTitle = !auto ? document.getElementById('saveReportTitle').value.trim() : '';
+        var selectedClient = document.getElementById('clientSelect').value;
+        var brand = document.getElementById('csvBrand').value.trim() || selectedClient || 'Account Review';
+        var clientOwner = selectedClient || brand;
+        var period = document.getElementById('csvPeriod').value || 'Last 7 Days';
         var snap = T.createHistorySnapshot(lastAnalysis, {
-          brand: document.getElementById('csvBrand').value || 'Account Review',
-          period: document.getElementById('csvPeriod').value || 'Last 7 Days',
+          brand: brand,
+          period: period,
           isDemo: isDemoMode
         }, loadedSources);
-        try {
-          var list = getHistory();
-          list.unshift(snap);
-          if (list.length > 10) list = list.slice(0, 10);
-          localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
-          renderHistory();
-          if (!auto) showToast('Snapshot saved to local history');
-        } catch (e) {
-          if (!auto) showToast('Could not save history: ' + e.message);
-        }
+        var reportRecord = {
+          id: snap.id,
+          title: customTitle || (brand + ' — ' + period + (auto ? ' (Auto Snapshot)' : '')),
+          clientName: clientOwner,
+          brandLabel: brand,
+          period: period,
+          type: 'ad-analysis',
+          isDemo: snap.isDemo,
+          createdAt: snap.timestamp,
+          updatedAt: snap.timestamp,
+          summary: {
+            spend: snap.spend,
+            revenue: snap.revenue,
+            conversions: snap.conversions,
+            cpa: snap.cpa,
+            roas: snap.roas,
+            mer: snap.mer
+          },
+          targetCpa: snap.targetCpa,
+          actualRevenue: snap.actualRevenue,
+          otherSpend: snap.otherSpend,
+          sources: snap.sources
+        };
+        return saveReportSafely(reportRecord, { silentCopy: Boolean(auto) })
+          .then(function (saved) {
+            if (!saved) return;
+            if (!auto) document.getElementById('saveReportTitle').value = '';
+            return renderSavedReports().then(function () {
+              if (!auto) showToast('Saved report: ' + saved.title);
+            });
+          })
+          .catch(function (e) {
+            if (!auto) showToast(e.message);
+          });
       }
 
-      function renderHistory() {
-        var list = getHistory();
-        var card = document.getElementById('historyCard');
-        var tbody = document.getElementById('historyBody');
-        if (!list.length) {
-          card.style.display = 'none';
+      function saveUnitEconReport() {
+        var clientOwner = document.getElementById('clientSelect').value || 'Default Workspace';
+        var inputs = readEconInputsFromForm();
+        var res = lastEconResult || T.calculateUnitEconomics(inputs);
+        var plan = T.planMonthlyBudget({
+          targetRevenue: document.getElementById('planRev').value,
+          targetMer: document.getElementById('planMer').value,
+          aov: inputs.aov,
+          assumedCvrPct: document.getElementById('planCvr').value,
+          unitEconomics: res
+        });
+        var reportRecord = {
+          title: clientOwner + ' — Unit Econ (₹' + Math.round(res.aov) + ' AOV)',
+          clientName: clientOwner,
+          period: 'Current Model (' + res.rtoMode.toUpperCase() + ')',
+          type: 'unit-economics',
+          isDemo: Object.prototype.hasOwnProperty.call(DEFAULT_PROFILES, clientOwner),
+          summary: {
+            aov: res.aov,
+            contribution: res.contribution,
+            targetCpa: res.targetCpa,
+            breakEvenRoas: res.breakEvenRoas,
+            ltv: res.ltv
+          },
+          econInputs: inputs,
+          planInputs: {
+            planRev: document.getElementById('planRev').value,
+            planMer: document.getElementById('planMer').value,
+            planCvr: document.getElementById('planCvr').value
+          },
+          skuList: skuList.slice(),
+          planSummary: plan
+        };
+        return saveReportSafely(reportRecord)
+          .then(function (saved) {
+            if (!saved) return;
+            return renderSavedReports().then(function () {
+              showToast('Saved unit economics report: ' + saved.title);
+            });
+          })
+          .catch(function (e) { showToast(e.message); });
+      }
+
+      function saveIntelligenceReport() {
+        if (!lastAnalysis || !loadedSources.length) {
+          showToast('Load an Ad CSV or Demo Dataset first to save an Intelligence Report');
           return;
         }
-        card.style.display = 'block';
-        tbody.textContent = '';
-        list.forEach(function (item) {
-          var tr = document.createElement('tr');
-          tr.appendChild(el('td', '', new Date(item.timestamp).toLocaleString()));
-          tr.appendChild(el('td', '', item.brand + (item.isDemo ? ' [Demo]' : '')));
-          tr.appendChild(el('td', '', T.formatInr(item.spend)));
-          tr.appendChild(el('td', '', String(item.conversions)));
-          tr.appendChild(el('td', '', item.cpa > 0 ? T.formatInr(item.cpa) : '—'));
-          tr.appendChild(el('td', '', (item.roas || 0) + 'x' + (item.mer ? (' / ' + item.mer + 'x MER') : '')));
-          var actTd = document.createElement('td');
-          var loadBtn = el('button', 'btn', 'Load');
-          loadBtn.type = 'button';
-          loadBtn.style.padding = '4px 9px';
-          loadBtn.addEventListener('click', function () {
-            if (item.sources && item.sources.length) {
-              loadedSources = item.sources;
-              isDemoMode = Boolean(item.isDemo);
-              document.getElementById('csvBrand').value = item.brand;
-              document.getElementById('csvPeriod').value = item.period;
-              document.getElementById('csvTargetCpa').value = item.targetCpa || 0;
-              document.getElementById('csvActualRev').value = item.actualRevenue || 0;
-              document.getElementById('csvOtherSpend').value = item.otherSpend || 0;
-              updateCsvAnalysis();
-              showToast('Restored snapshot: ' + item.brand);
+        var clientOwner = document.getElementById('clientSelect').value || 'Default Workspace';
+        var brand = document.getElementById('csvBrand').value.trim() || clientOwner;
+        var period = document.getElementById('csvPeriod').value || 'Last 7 Days';
+        var recs = T.generateRecommendations(lastAnalysis);
+        var markdown = T.generateWeeklyReport(lastAnalysis, { brand: brand, period: period });
+        var reportRecord = {
+          title: brand + ' — Intelligence Audit (' + recs.length + ' actions)',
+          clientName: clientOwner,
+          brandLabel: brand,
+          period: period,
+          type: 'intelligence',
+          isDemo: isDemoMode,
+          summary: {
+            spend: lastAnalysis.blended.spend,
+            revenue: lastAnalysis.blended.revenue,
+            conversions: lastAnalysis.blended.conversions,
+            cpa: lastAnalysis.blended.cpa,
+            recCount: recs.length,
+            p0Count: recs.filter(function (r) { return r.priority === 'P0'; }).length
+          },
+          targetCpa: lastAnalysis.targetCpa,
+          actualRevenue: lastAnalysis.blended.actualRevenue || 0,
+          otherSpend: lastAnalysis.blended.otherMarketingSpend || 0,
+          thresholds: getThresholds(),
+          sources: loadedSources.map(function (s) { return { id: s.id, label: s.label, csvText: s.csvText }; }),
+          markdownReport: markdown
+        };
+        return saveReportSafely(reportRecord)
+          .then(function (saved) {
+            if (!saved) return;
+            return renderSavedReports().then(function () {
+              showToast('Saved intelligence report: ' + saved.title);
+            });
+          })
+          .catch(function (e) { showToast(e.message); });
+      }
+
+      function formatReportTypeLabel(t) {
+        if (t === 'cohort-analysis') return 'Cohort LTV';
+        if (t === 'unit-economics') return 'Unit Econ';
+        if (t === 'intelligence') return 'Intelligence';
+        return 'Campaign';
+      }
+
+      function renderSavedReports() {
+        return store.listReports().then(function (allReports) {
+          var criteria = {
+            query: document.getElementById('reportSearchInput').value,
+            clientName: document.getElementById('reportClientFilter').value,
+            type: document.getElementById('reportTypeFilter').value,
+            datePreset: document.getElementById('reportDateFilter').value,
+            dateFrom: document.getElementById('reportDateFrom').value,
+            dateTo: document.getElementById('reportDateTo').value
+          };
+          var filtered = S.filterReports(allReports, criteria);
+          var emptyEl = document.getElementById('historyEmptyState');
+          var tableWrap = document.getElementById('historyTableWrap');
+          var tbody = document.getElementById('historyBody');
+
+          if (!allReports.length) {
+            emptyEl.style.display = 'block';
+            document.getElementById('historyEmptyTitle').textContent = 'No Saved Reports Yet';
+            document.getElementById('historyEmptyDesc').textContent = 'Save Campaign Analysis, Unit Economics, Customer Cohort LTV, or Marketing Intelligence reports under any client workspace to reopen them anytime.';
+            tableWrap.style.display = 'none';
+            tbody.textContent = '';
+            return;
+          }
+          if (!filtered.length) {
+            emptyEl.style.display = 'block';
+            document.getElementById('historyEmptyTitle').textContent = 'No Reports Match Current Filters';
+            document.getElementById('historyEmptyDesc').textContent = 'Try clearing your search query or adjusting the client, type, or date filter.';
+            tableWrap.style.display = 'none';
+            tbody.textContent = '';
+            return;
+          }
+
+          emptyEl.style.display = 'none';
+          tableWrap.style.display = 'block';
+          tbody.textContent = '';
+          filtered.forEach(function (item) {
+            var tr = document.createElement('tr');
+            var s = item.summary || {};
+            tr.appendChild(el('td', '', new Date(item.updatedAt || item.createdAt).toLocaleString()));
+
+            var titleTd = el('td', '', '');
+            var titleSpan = el('span', '', item.title + (item.isDemo ? ' [Demo]' : ''));
+            titleTd.appendChild(titleSpan);
+            tr.appendChild(titleTd);
+
+            var clientTd = el('td', '', '');
+            clientTd.appendChild(el('span', '', (item.clientName || '—') + ' '));
+            clientTd.appendChild(el('span', 'badge badge-info', formatReportTypeLabel(item.type)));
+            tr.appendChild(clientTd);
+
+            var col3 = '—';
+            var col4 = '—';
+            var col5 = '—';
+            if (item.type === 'cohort-analysis') {
+              col3 = T.formatInr(s.revenue || 0);
+              col4 = (s.uniqueCustomers || 0) + ' cust';
+              col5 = T.formatInr(s.observedLtv || 0) + ' LTV';
+            } else if (item.type === 'unit-economics') {
+              col3 = 'AOV ' + T.formatInr(s.aov || 0);
+              col4 = 'CPA ' + T.formatInr(s.targetCpa || 0);
+              col5 = 'ROAS ' + (Number.isFinite(s.breakEvenRoas) ? (s.breakEvenRoas + 'x') : 'N/A');
+            } else if (item.type === 'intelligence') {
+              col3 = T.formatInr(s.spend || 0);
+              col4 = String(s.conversions || 0);
+              col5 = (s.recCount || 0) + ' flags (' + (s.p0Count || 0) + ' P0)';
+            } else {
+              col3 = T.formatInr(s.spend || 0);
+              col4 = String(s.conversions || 0);
+              col5 = (s.roas || 0) + 'x' + (s.mer ? (' / ' + s.mer + 'x MER') : '');
             }
+            tr.appendChild(el('td', '', col3));
+            tr.appendChild(el('td', '', col4));
+            tr.appendChild(el('td', '', col5));
+
+            var actTd = document.createElement('td');
+            actTd.style.display = 'flex';
+            actTd.style.gap = '6px';
+            actTd.style.alignItems = 'center';
+
+            var loadBtn = el('button', 'btn', 'Reopen');
+            loadBtn.type = 'button';
+            loadBtn.style.padding = '4px 9px';
+            loadBtn.addEventListener('click', function () {
+              if (item.type === 'cohort-analysis' && item.cohortCsvText) {
+                cohortCsvText = item.cohortCsvText;
+                cohortIsDemo = Boolean(item.isDemo);
+                updateCohortAnalysis();
+                switchTab('cohorts');
+                showToast('Reopened cohort report: ' + item.title);
+                return;
+              }
+              if (item.type === 'unit-economics' && item.econInputs) {
+                var ei = item.econInputs;
+                document.getElementById('econAov').value = ei.aov;
+                document.getElementById('econCogs').value = ei.cogs;
+                document.getElementById('econShip').value = ei.shipping;
+                document.getElementById('econPackaging').value = ei.packagingCost !== undefined ? ei.packagingCost : 0;
+                document.getElementById('econPay').value = ei.paymentFeePct;
+                document.getElementById('econRto').value = ei.rtoPct !== undefined ? ei.rtoPct : 8;
+                document.getElementById('econRtoMode').value = ei.rtoMode || 'cod';
+                document.getElementById('econCodShare').value = ei.codSharePct !== undefined ? ei.codSharePct : 60;
+                document.getElementById('econCodRto').value = ei.codRtoPct !== undefined ? ei.codRtoPct : 15;
+                document.getElementById('econPrepaidReturn').value = ei.prepaidReturnPct !== undefined ? ei.prepaidReturnPct : 2;
+                document.getElementById('econCodFee').value = ei.codFee !== undefined ? ei.codFee : 25;
+                document.getElementById('econRtoShip').value = ei.rtoShipping !== undefined ? ei.rtoShipping : 135;
+                document.getElementById('econGst').value = ei.gstPct;
+                document.getElementById('econCogsGst').value = ei.cogsGstPct !== undefined ? ei.cogsGstPct : ei.gstPct;
+                document.getElementById('econItc').checked = Boolean(ei.itcEnabled);
+                document.getElementById('econProfit').value = ei.targetProfit;
+                document.getElementById('econRepeat').value = ei.repeatPurchases;
+                if (item.planInputs) {
+                  document.getElementById('planRev').value = item.planInputs.planRev || 300000;
+                  document.getElementById('planMer').value = item.planInputs.planMer || 3.5;
+                  document.getElementById('planCvr').value = item.planInputs.planCvr || 2.0;
+                }
+                if (Array.isArray(item.skuList)) {
+                  skuList = item.skuList.slice();
+                  renderSkuTable();
+                }
+                updateEcon();
+                switchTab('econ');
+                showToast('Reopened unit economics report: ' + item.title);
+                return;
+              }
+              if (item.sources && item.sources.length) {
+                loadedSources = item.sources;
+                isDemoMode = Boolean(item.isDemo);
+                document.getElementById('csvBrand').value = item.brandLabel || item.clientName || item.title;
+                document.getElementById('csvPeriod').value = item.period || 'Last 7 Days';
+                document.getElementById('csvTargetCpa').value = item.targetCpa || 0;
+                document.getElementById('csvActualRev').value = item.actualRevenue || 0;
+                document.getElementById('csvOtherSpend').value = item.otherSpend || 0;
+                updateCsvAnalysis();
+                switchTab(item.type === 'intelligence' ? 'intel' : 'csv');
+                showToast('Reopened report: ' + item.title);
+              }
+            });
+
+            var renBtn = el('button', 'btn', 'Rename');
+            renBtn.type = 'button';
+            renBtn.style.padding = '4px 9px';
+            renBtn.addEventListener('click', function () {
+              titleTd.textContent = '';
+              var inp = document.createElement('input');
+              inp.type = 'text';
+              inp.value = item.title;
+              inp.style.width = '165px';
+              inp.style.padding = '4px 7px';
+              var okBtn = el('button', 'btn btn-primary', 'Save');
+              okBtn.type = 'button';
+              okBtn.style.padding = '4px 8px';
+              okBtn.style.marginLeft = '6px';
+              var cancelBtn = el('button', 'btn', 'Cancel');
+              cancelBtn.type = 'button';
+              cancelBtn.style.padding = '4px 8px';
+              cancelBtn.style.marginLeft = '4px';
+              okBtn.addEventListener('click', function () {
+                store.renameReport(item.id, inp.value)
+                  .then(function () { return renderSavedReports(); })
+                  .then(function () { showToast('Renamed report'); })
+                  .catch(function (err) { showToast(err.message); });
+              });
+              cancelBtn.addEventListener('click', function () { renderSavedReports(); });
+              titleTd.appendChild(inp);
+              titleTd.appendChild(okBtn);
+              titleTd.appendChild(cancelBtn);
+              inp.focus();
+            });
+
+            var delBtn = el('button', 'btn btn-danger', 'Delete');
+            delBtn.type = 'button';
+            delBtn.style.padding = '4px 9px';
+            delBtn.addEventListener('click', function () {
+              showChoiceModal({
+                title: 'Delete Saved Report?',
+                message: 'Are you sure you want to delete "' + item.title + '" from your Saved Reports library?',
+                choices: [
+                  { label: 'Cancel', value: 'cancel' },
+                  { label: 'Delete Report', value: 'confirm', btnClass: 'btn-danger' }
+                ]
+              }).then(function (choice) {
+                if (choice !== 'confirm') return;
+                return store.deleteReport(item.id)
+                  .then(function () { return renderSavedReports(); })
+                  .then(function () { showToast('Deleted report'); });
+              }).catch(function (err) { showToast(err.message); });
+            });
+
+            actTd.appendChild(loadBtn);
+            actTd.appendChild(renBtn);
+            actTd.appendChild(delBtn);
+            tr.appendChild(actTd);
+            tbody.appendChild(tr);
           });
-          actTd.appendChild(loadBtn);
-          tr.appendChild(actTd);
-          tbody.appendChild(tr);
         });
       }
 
       document.getElementById('saveHistoryBtn').addEventListener('click', function () { saveHistorySnapshot(false); });
+      document.getElementById('saveCsvReportBtn').addEventListener('click', function () { saveHistorySnapshot(false); });
+      document.getElementById('saveEconReportBtn').addEventListener('click', saveUnitEconReport);
+      document.getElementById('saveIntelReportBtn').addEventListener('click', saveIntelligenceReport);
+
+      ['reportSearchInput', 'reportClientFilter', 'reportTypeFilter', 'reportDateFilter', 'reportDateFrom', 'reportDateTo']
+        .forEach(function (id) {
+          document.getElementById(id).addEventListener('input', renderSavedReports);
+          document.getElementById(id).addEventListener('change', renderSavedReports);
+        });
+      document.getElementById('resetReportFiltersBtn').addEventListener('click', function () {
+        document.getElementById('reportSearchInput').value = '';
+        document.getElementById('reportClientFilter').value = 'all';
+        document.getElementById('reportTypeFilter').value = 'all';
+        document.getElementById('reportDateFilter').value = 'all';
+        document.getElementById('reportDateFrom').value = '';
+        document.getElementById('reportDateTo').value = '';
+        renderSavedReports();
+      });
+
       document.getElementById('clearHistoryBtn').addEventListener('click', function () {
-        try { localStorage.removeItem(HISTORY_KEY); } catch (e) {}
-        renderHistory();
-        showToast('Cleared analysis history');
+        showChoiceModal({
+          title: 'Clear All Saved Reports?',
+          message: 'This will permanently delete all saved reports in your IndexedDB library. Export a JSON backup first if you may need them later.',
+          choices: [
+            { label: 'Cancel', value: 'cancel' },
+            { label: 'Clear All Reports', value: 'confirm', btnClass: 'btn-danger' }
+          ]
+        }).then(function (choice) {
+          if (choice !== 'confirm') return;
+          return store.listReports().then(function (list) {
+            return Promise.all(list.map(function (r) { return store.deleteReport(r.id); }));
+          }).then(function () {
+            return renderSavedReports();
+          }).then(function () {
+            showToast('Cleared saved reports');
+          });
+        });
       });
 
       // CSV & Overview Orchestration
@@ -2145,6 +2804,7 @@
           document.getElementById('overviewPopulated').style.display = 'none';
           document.getElementById('csvEmptyNote').style.display = 'block';
           document.getElementById('csvResultsWrap').style.display = 'none';
+          document.getElementById('saveCsvReportBtn').style.display = 'none';
           document.getElementById('cmpEmptyNote').style.display = 'block';
           document.getElementById('cmpWrap').style.display = 'none';
           document.getElementById('csvStatusBar').textContent = 'No CSV uploaded yet.';
@@ -2160,6 +2820,7 @@
         document.getElementById('overviewPopulated').style.display = 'block';
         document.getElementById('csvEmptyNote').style.display = 'none';
         document.getElementById('csvResultsWrap').style.display = 'block';
+        document.getElementById('saveCsvReportBtn').style.display = 'inline-flex';
         document.getElementById('cmpEmptyNote').style.display = 'none';
         document.getElementById('cmpWrap').style.display = 'block';
 
@@ -2768,13 +3429,268 @@
       }
       document.querySelectorAll('#qaList input[type="checkbox"]').forEach(function (b) { b.addEventListener('change', updateQa); });
 
+      // Customer LTV & Cohort Analytics (Phase 1)
+      function renderCohortCurveChart(title, curve, valueKey, suffix, prefix, color, legendLabel) {
+        var box = el('div', 'chart-box');
+        var head = el('div', 'chart-head');
+        head.appendChild(el('div', 'chart-title', title));
+        var leg = el('div', 'chart-legend');
+        var dot = el('span', 'legend-dot');
+        dot.style.background = color;
+        leg.appendChild(dot);
+        leg.appendChild(document.createTextNode(legendLabel));
+        head.appendChild(leg);
+        box.appendChild(head);
+
+        var maxVal = Math.max.apply(null, curve.map(function (p) { return p[valueKey] || 0; }).concat([1]));
+        var rowH = 26;
+        var svgH = curve.length * rowH + 14;
+        var labelW = 48;
+        var barAreaW = 240;
+        var svg = svgEl('svg', { viewBox: '0 0 370 ' + svgH, width: '100%', height: String(svgH), role: 'img', 'aria-label': title });
+
+        [0.25, 0.5, 0.75, 1].forEach(function (frac) {
+          var gx = labelW + frac * barAreaW;
+          svg.appendChild(svgEl('line', { x1: gx, y1: 2, x2: gx, y2: svgH - 6, stroke: 'var(--border)', 'stroke-width': 1, 'stroke-dasharray': '2,2' }));
+        });
+
+        curve.forEach(function (p, i) {
+          var y = i * rowH + 6;
+          var g = svgEl('g', { 'class': 'chart-bar-row' });
+          var txt = svgEl('text', { x: 0, y: y + 12, fill: 'var(--muted)', 'font-size': '10', 'font-family': 'sans-serif' });
+          txt.textContent = p.label;
+          g.appendChild(txt);
+
+          var val = p[valueKey] || 0;
+          var w = Math.max(2, (val / maxVal) * barAreaW);
+          g.appendChild(svgEl('rect', { x: labelW, y: y + 2, width: w, height: 14, rx: 3, fill: color }));
+
+          var valTxt = svgEl('text', { x: labelW + w + 6, y: y + 12, fill: 'var(--text)', 'font-size': '10', 'font-family': 'sans-serif', 'font-weight': '600' });
+          valTxt.textContent = (prefix || '') + val + (suffix || '');
+          g.appendChild(valTxt);
+
+          g.addEventListener('mousemove', function (ev) {
+            tooltipEl.textContent = p.label + ' · ' + (prefix || '') + val + (suffix || '') + ' (' + p.activeCustomers + '/' + p.eligibleCustomers + ' eligible customers)';
+            tooltipEl.style.left = (ev.clientX + 12) + 'px';
+            tooltipEl.style.top = (ev.clientY - 28) + 'px';
+            tooltipEl.style.display = 'block';
+          });
+          g.addEventListener('mouseleave', function () { tooltipEl.style.display = 'none'; });
+          svg.appendChild(g);
+        });
+
+        box.appendChild(svg);
+        return box;
+      }
+
+      function renderCohortTable(res) {
+        var wrap = document.getElementById('cohortTableWrap');
+        wrap.textContent = '';
+        if (!res || !res.cohorts.length) return;
+        var maxOffset = res.retentionCurve.length - 1;
+        var tbl = document.createElement('table');
+        var thead = document.createElement('thead');
+        var htr = document.createElement('tr');
+        ['Acquisition Cohort', 'Customers', 'Observed LTV', 'Contribution LTV'].forEach(function (h) { htr.appendChild(el('th', '', h)); });
+        for (var off = 0; off <= maxOffset; off++) {
+          htr.appendChild(el('th', '', 'M' + off));
+        }
+        thead.appendChild(htr);
+        tbl.appendChild(thead);
+
+        var tbody = document.createElement('tbody');
+        res.cohorts.forEach(function (coh) {
+          var tr = document.createElement('tr');
+          tr.appendChild(el('td', '', coh.cohortMonth));
+          tr.appendChild(el('td', '', String(coh.cohortSize)));
+          tr.appendChild(el('td', '', T.formatInr(coh.observedLtvRevenue)));
+          tr.appendChild(el('td', '', coh.observedLtvContribution !== null ? T.formatInr(coh.observedLtvContribution) : 'N/A'));
+          for (var off = 0; off <= maxOffset; off++) {
+            var m = coh.months[off];
+            if (!m) {
+              tr.appendChild(el('td', '', '—'));
+            } else {
+              var td = el('td', '', m.retentionPct + '%');
+              td.title = m.activeCustomers + '/' + coh.cohortSize + ' active · Cumul. LTV ' + T.formatInr(m.cumulativeLtvRevenue);
+              if (m.retentionPct > 0) {
+                var alpha = Math.min(0.42, Math.max(0.08, (m.retentionPct / 100) * 0.42));
+                td.style.background = 'rgba(40, 122, 89, ' + alpha.toFixed(2) + ')';
+              }
+              tr.appendChild(td);
+            }
+          }
+          tbody.appendChild(tr);
+        });
+        tbl.appendChild(tbody);
+        wrap.appendChild(tbl);
+      }
+
+      function updateCohortAnalysis() {
+        var statusEl = document.getElementById('cohortStatusBar');
+        if (!cohortCsvText) {
+          lastCohortAnalysis = null;
+          document.getElementById('cohortEmptyState').style.display = 'block';
+          document.getElementById('cohortResultsWrap').style.display = 'none';
+          document.getElementById('saveCohortReportBtn').style.display = 'none';
+          statusEl.textContent = 'No customer order CSV loaded yet.';
+          statusEl.className = 'note';
+          return;
+        }
+
+        var mult = Number(document.getElementById('cohortMultiplier').value) || 1.25;
+        var res = T.analyzeCustomerCohorts(cohortCsvText, { projectedMultiplier: mult });
+        lastCohortAnalysis = res;
+
+        if (!res.validation.valid) {
+          document.getElementById('cohortEmptyState').style.display = 'block';
+          document.getElementById('cohortResultsWrap').style.display = 'none';
+          document.getElementById('saveCohortReportBtn').style.display = 'none';
+          statusEl.textContent = 'CSV Error: ' + res.validation.errors.join(' | ');
+          statusEl.className = 'note danger';
+          return;
+        }
+
+        document.getElementById('cohortEmptyState').style.display = 'none';
+        document.getElementById('cohortResultsWrap').style.display = 'block';
+        document.getElementById('saveCohortReportBtn').style.display = 'inline-flex';
+
+        var s = res.summary;
+        statusEl.textContent = 'Validated ' + s.totalOrders + ' order(s) across ' + s.uniqueCustomers + ' customer(s).' +
+          (res.validation.warnings.length ? (' Notes: ' + res.validation.warnings.join(' | ')) : '');
+        statusEl.className = 'note ' + (res.validation.warnings.length ? 'warn' : 'ok');
+
+        document.getElementById('cohortWindowBadge').textContent = s.firstOrderDate + ' → ' + s.lastOrderDate + ' (' + s.observationWindowDays + 'd)';
+
+        renderKpis(document.getElementById('cohortObservedKpis'), [
+          { label: 'Unique Customers', value: String(s.uniqueCustomers) },
+          { label: 'Valid Orders', value: String(s.totalOrders) },
+          { label: 'Average Order Value', value: T.formatInr(s.aov) },
+          { label: 'Repeat Purchase Rate', value: s.repeatPurchaseRatePct + '%', tone: s.repeatPurchaseRatePct >= 20 ? 'ok' : 'warn' },
+          { label: 'Purchase Frequency', value: s.purchaseFrequency + 'x' },
+          { label: 'Observed Revenue LTV', value: T.formatInr(s.observedLifetimeRevenue) },
+          { label: 'Observed Contribution LTV', value: s.observedContributionLtv !== null ? T.formatInr(s.observedContributionLtv) : 'N/A (No cost)', tone: s.observedContributionLtv !== null ? 'ok' : '' }
+        ]);
+
+        renderKpis(document.getElementById('cohortProjectedKpis'), [
+          { label: 'Projected Future Revenue LTV (' + s.projectedMultiplier + 'x)', value: T.formatInr(s.projectedRevenueLtv) },
+          { label: 'Projected Contribution LTV', value: s.projectedContributionLtv !== null ? T.formatInr(s.projectedContributionLtv) : 'N/A (No cost)' },
+          { label: 'Observed Gross Margin', value: s.grossMarginPct !== null ? (s.grossMarginPct + '%') : 'N/A' }
+        ]);
+
+        var chartsWrap = document.getElementById('cohortCharts');
+        chartsWrap.textContent = '';
+        chartsWrap.appendChild(renderCohortCurveChart('Age-Weighted Retention Curve (%)', res.retentionCurve, 'retentionPct', '%', '', 'var(--chart-forest)', 'Retention %'));
+        chartsWrap.appendChild(renderCohortCurveChart('Cumulative Observed LTV (₹)', res.retentionCurve, 'cumulativeLtvRevenue', '', '₹', 'var(--chart-teal)', 'Cumulative Revenue / Customer'));
+
+        renderCohortTable(res);
+      }
+
+      document.getElementById('downloadCohortTplBtn').addEventListener('click', function () {
+        var blob = new Blob([T.CUSTOMER_CSV_TEMPLATE], { type: 'text/csv' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'customer-orders-template.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Downloaded sample customer CSV template');
+      });
+
+      document.getElementById('loadCohortDemoBtn').addEventListener('click', function () {
+        cohortCsvText = SAMPLE_CUSTOMER_CSV;
+        cohortIsDemo = true;
+        updateCohortAnalysis();
+        showToast('Loaded simulated customer orders');
+      });
+
+      document.getElementById('cohortMultiplier').addEventListener('input', function () {
+        if (cohortCsvText) updateCohortAnalysis();
+      });
+
+      function handleCohortFile(file) {
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          cohortCsvText = String(ev.target.result || '');
+          cohortIsDemo = false;
+          updateCohortAnalysis();
+          showToast('Analyzed customer CSV: ' + file.name);
+        };
+        reader.onerror = function () { showToast('Failed to read customer CSV'); };
+        reader.readAsText(file);
+      }
+
+      var cohortDrop = document.getElementById('cohortDropZone');
+      cohortDrop.addEventListener('dragover', function (e) { e.preventDefault(); cohortDrop.classList.add('dragover'); });
+      cohortDrop.addEventListener('dragleave', function () { cohortDrop.classList.remove('dragover'); });
+      cohortDrop.addEventListener('drop', function (e) {
+        e.preventDefault();
+        cohortDrop.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleCohortFile(e.dataTransfer.files[0]);
+      });
+      document.getElementById('cohortCsvFile').addEventListener('change', function (e) {
+        if (e.target.files && e.target.files[0]) handleCohortFile(e.target.files[0]);
+        e.target.value = '';
+      });
+
+      document.getElementById('saveCohortReportBtn').addEventListener('click', function () {
+        if (!lastCohortAnalysis || !lastCohortAnalysis.validation.valid) return;
+        var s = lastCohortAnalysis.summary;
+        var client = document.getElementById('clientSelect').value || 'Customer Cohort';
+        saveReportSafely({
+          title: client + ' — Cohort LTV (' + s.firstOrderDate + ')',
+          clientName: client,
+          period: s.firstOrderDate + ' → ' + s.lastOrderDate,
+          type: 'cohort-analysis',
+          isDemo: cohortIsDemo,
+          summary: {
+            revenue: s.totalRevenue,
+            uniqueCustomers: s.uniqueCustomers,
+            observedLtv: s.observedLifetimeRevenue
+          },
+          cohortCsvText: cohortCsvText
+        }).then(function (saved) {
+          if (!saved) return;
+          return renderSavedReports().then(function () {
+            showToast('Saved cohort report: ' + saved.title);
+          });
+        }).catch(function (err) {
+          showToast(err.message);
+        });
+      });
+
+      function bootWorkspaceStore() {
+        store.migrateFromLocalStorage()
+          .then(function (mig) {
+            return Promise.all([store.listProfiles(), store.getStatus(), renderSavedReports()]).then(function (vals) {
+              cachedCustomProfiles = vals[0];
+              var status = vals[1];
+              refreshClientDropdown('MotoGear D2C (Simulated)');
+              document.getElementById('storageBackendNote').textContent = 'Stored locally via ' + (status.backend === 'indexeddb' ? 'IndexedDB' : 'Fallback Storage');
+              if (status.warning) {
+                setWorkspaceStatus(status.warning, 'warn');
+              } else if (mig.migrated) {
+                setWorkspaceStatus('Migrated ' + mig.profilesCount + ' profile(s) & ' + mig.reportsCount + ' report(s) to IndexedDB.', 'ok');
+              } else {
+                setWorkspaceStatus('Ready (' + (status.backend === 'indexeddb' ? 'IndexedDB' : 'Fallback') + ' local storage).', '');
+              }
+            });
+          })
+          .catch(function (err) {
+            setWorkspaceStatus('Storage notice: ' + err.message, 'warn');
+          });
+      }
+
       refreshClientDropdown('MotoGear D2C (Simulated)');
       renderSkuTable();
       updateEcon();
-      renderHistory();
       updateCsvAnalysis();
+      updateCohortAnalysis();
       updateUtm();
       updateQa();
+      bootWorkspaceStore();
     })();
   </script>
 </body>

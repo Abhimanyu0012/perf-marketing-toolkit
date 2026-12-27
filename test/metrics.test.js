@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const toolkit = require('../src/metrics');
+const storage = require('../src/storage');
 
 test('calculateUnitEconomics matches standard contribution and break-even ROAS math', () => {
   const res = toolkit.calculateUnitEconomics({
@@ -397,4 +398,297 @@ test('PDF Report Model: shows N/A instead of fabricating zero revenue/ROAS/MER f
   assert.equal(model.kpis.find((k) => k.key === 'roas').value, 'N/A');
   assert.equal(model.kpis.find((k) => k.key === 'mer'), undefined);
   assert.equal(toolkit.buildPdfReportModel(null), null);
+});
+
+test('analyzeCustomerCohorts: parses simulated order history, computes repeat rate, contribution LTV, and monthly cohorts', () => {
+  const orderCsv = fs.readFileSync(path.join(__dirname, '..', 'samples', 'customer-orders-simulated.csv'), 'utf8');
+  const res = toolkit.analyzeCustomerCohorts(orderCsv, { projectedMultiplier: 1.3 });
+
+  assert.equal(res.validation.valid, true);
+  assert.equal(res.validation.duplicateCount, 0);
+  assert.equal(res.validation.invalidCount, 0);
+  assert.equal(res.summary.totalOrders, 30);
+  assert.equal(res.summary.hasCostData, true);
+  assert.ok(res.summary.uniqueCustomers >= 15);
+  assert.ok(res.summary.repeatCustomers >= 1);
+  assert.ok(res.summary.repeatPurchaseRatePct > 0);
+  assert.ok(res.summary.purchaseFrequency > 1);
+  assert.ok(res.summary.observedLifetimeRevenue > res.summary.aov);
+  assert.ok(res.summary.observedContributionLtv !== null && res.summary.observedContributionLtv < res.summary.observedLifetimeRevenue);
+  assert.equal(res.summary.projectedMultiplier, 1.3);
+  assert.ok(res.summary.projectedRevenueLtv > res.summary.observedLifetimeRevenue);
+  assert.equal(res.cohorts[0].cohortMonth, '2026-08');
+  assert.equal(res.cohorts[0].months[0].offset, 0);
+  assert.equal(res.cohorts[0].months[0].retentionPct, 100);
+  assert.equal(res.retentionCurve[0].retentionPct, 100);
+});
+
+test('analyzeCustomerCohorts: handles missing cost column, duplicate order_ids, and invalid rows safely', () => {
+  const messyCsv = [
+    'order_id,customer_id,order_date,revenue',
+    'O1,C1,2026-09-01,1000',
+    'O1,C1,2026-09-01,1000',
+    'O2,C1,2026-10-05,1500',
+    'O3,C2,2026-10-10,500',
+    'O4,,2026-10-12,500',
+    'O5,C3,not-a-date,500',
+    'O6,C4,2026-10-15,-200'
+  ].join('\n');
+
+  const res = toolkit.analyzeCustomerCohorts(messyCsv);
+  assert.equal(res.validation.valid, true);
+  assert.equal(res.validation.duplicateCount, 1);
+  assert.equal(res.validation.invalidCount, 3);
+  assert.equal(res.summary.totalOrders, 3);
+  assert.equal(res.summary.uniqueCustomers, 2);
+  assert.equal(res.summary.repeatCustomers, 1);
+  assert.equal(res.summary.hasCostData, false);
+  assert.equal(res.summary.observedContributionLtv, null);
+  assert.equal(res.summary.projectedContributionLtv, null);
+  assert.equal(res.summary.totalRevenue, 3000);
+});
+
+test('analyzeCustomerCohorts: rejects CSV missing required customer_id, order_date, or revenue columns', () => {
+  const badCsv = 'order_id,buyer,total\nO1,Alice,1200\n';
+  const res = toolkit.analyzeCustomerCohorts(badCsv);
+  assert.equal(res.validation.valid, false);
+  assert.ok(res.validation.errors.some((e) => e.includes('customer_id, order_date, and revenue')));
+  assert.equal(res.summary, null);
+});
+
+test('PerfStorage: migrates legacy localStorage profiles and history idempotently, and supports report CRUD', async () => {
+  const lsBacking = {
+    pmt_client_profiles_v1: JSON.stringify({
+      'Keralite Naturals': { brand: 'Keralite Naturals', aov: 1499, targetCpa: 400 }
+    }),
+    pmt_analysis_history_v1: JSON.stringify([
+      { id: 'hist-1', brand: 'Keralite Naturals', period: 'Nov W1', spend: 10000, revenue: 35000, conversions: 25, cpa: 400, roas: 3.5, mer: 3.2 }
+    ])
+  };
+  const mockLs = {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(lsBacking, k) ? lsBacking[k] : null),
+    setItem: (k, v) => { lsBacking[k] = String(v); }
+  };
+
+  const store = storage.createWorkspaceStore({ indexedDB: null, localStorage: mockLs });
+  const firstRun = await store.migrateFromLocalStorage();
+  assert.equal(firstRun.migrated, true);
+  assert.equal(firstRun.profilesCount, 1);
+  assert.equal(firstRun.reportsCount, 1);
+  assert.equal(firstRun.backend, 'memory');
+
+  const secondRun = await store.migrateFromLocalStorage();
+  assert.equal(secondRun.migrated, false);
+
+  const profiles = await store.listProfiles();
+  assert.equal(profiles['Keralite Naturals'].aov, 1499);
+
+  const saved = await store.saveReport({
+    id: 'rep-custom',
+    title: 'Initial Audit',
+    clientName: 'Keralite Naturals',
+    type: 'cohort-ltv',
+    summary: { spend: 0, revenue: 24500 }
+  });
+  assert.equal(saved.title, 'Initial Audit');
+
+  const renamed = await store.renameReport('rep-custom', 'Q4 Cohort Deep Dive');
+  assert.equal(renamed.title, 'Q4 Cohort Deep Dive');
+  const loaded = await store.getReport('rep-custom');
+  assert.equal(loaded.title, 'Q4 Cohort Deep Dive');
+
+  await store.deleteReport('rep-custom');
+  assert.equal(await store.getReport('rep-custom'), null);
+});
+
+test('PerfStorage: validates and round-trips v1 and v2 workspace JSON backups', async () => {
+  const v1Check = storage.validateBackupPayload(JSON.stringify({
+    'MotoGear': { brand: 'MotoGear', targetCpa: 420 }
+  }));
+  assert.equal(v1Check.valid, true);
+  assert.equal(v1Check.format, 'v1-profiles');
+  assert.equal(Object.keys(v1Check.profiles).length, 1);
+
+  const badCheck = storage.validateBackupPayload('{not valid json');
+  assert.equal(badCheck.valid, false);
+
+  const storeA = storage.createWorkspaceStore({ indexedDB: null, localStorage: null });
+  await storeA.saveProfile('Brand A', { brand: 'Brand A', targetCpa: 350 });
+  await storeA.saveReport({ id: 'rep-a1', title: 'Meta W1', clientName: 'Brand A', summary: { spend: 5000 } });
+  const backup = await storeA.exportBackupJson();
+  assert.equal(backup.schemaVersion, 2);
+  assert.equal(backup.reports.length, 1);
+
+  const storeB = storage.createWorkspaceStore({ indexedDB: null, localStorage: null });
+  const restored = await storeB.importBackupJson(JSON.stringify(backup), 'replace');
+  assert.equal(restored.importedProfiles, 1);
+  assert.equal(restored.importedReports, 1);
+  const profilesB = await storeB.listProfiles();
+  const reportsB = await storeB.listReports();
+  assert.equal(profilesB['Brand A'].targetCpa, 350);
+  assert.equal(reportsB[0].title, 'Meta W1');
+});
+
+test('PerfStorage: surfaces a clear QuotaExceededError message when persistence runs out of space', async () => {
+  const failingStore = {
+    get: () => {
+      const req = {};
+      setImmediate(() => {
+        req.result = null;
+        if (typeof req.onsuccess === 'function') req.onsuccess();
+      });
+      return req;
+    },
+    put: () => {
+      const req = {};
+      setImmediate(() => {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        req.error = err;
+        if (typeof req.onerror === 'function') req.onerror();
+      });
+      return req;
+    },
+    getAll: () => {
+      const req = {};
+      setImmediate(() => {
+        req.result = [];
+        if (typeof req.onsuccess === 'function') req.onsuccess();
+      });
+      return req;
+    }
+  };
+  const fakeDb = {
+    objectStoreNames: { contains: () => true },
+    transaction: () => ({ objectStore: () => failingStore })
+  };
+  const mockIdb = {
+    open: () => {
+      const req = {};
+      setImmediate(() => {
+        if (typeof req.onsuccess === 'function') req.onsuccess({ target: { result: fakeDb } });
+      });
+      return req;
+    }
+  };
+
+  const store = storage.createWorkspaceStore({ indexedDB: mockIdb, localStorage: null });
+  await assert.rejects(
+    () => store.saveReport({ id: 'rep-big', title: 'Large Snapshot' }),
+    /quota exceeded/i
+  );
+});
+
+test('analyzeCustomerCohorts: handles single-purchase-only, unsorted rows, exact duplicate records without order_id, empty/invalid CSVs, and template', () => {
+  // Single purchase per customer + unsorted order + DD-MM-YYYY date + Customer ID alias
+  const singleOnly = [
+    'Customer ID,Order Date,total,COGS',
+    'C2,15-10-2026,2000,800',
+    'C1,05-09-2026,1000,400'
+  ].join('\n');
+  const singleRes = toolkit.analyzeCustomerCohorts(singleOnly, { projectedMultiplier: 1.5 });
+  assert.equal(singleRes.validation.valid, true);
+  assert.equal(singleRes.summary.uniqueCustomers, 2);
+  assert.equal(singleRes.summary.repeatCustomers, 0);
+  assert.equal(singleRes.summary.repeatPurchaseRatePct, 0);
+  assert.equal(singleRes.summary.purchaseFrequency, 1);
+  assert.equal(singleRes.summary.aov, 1500);
+  assert.equal(singleRes.summary.observedLifetimeRevenue, 1500);
+  assert.equal(singleRes.summary.observedContributionLtv, 900);
+  // Strictly separate observed from projected
+  assert.equal(singleRes.summary.projectedRevenueLtv, 2250);
+  assert.equal(singleRes.summary.projectedContributionLtv, 1350);
+  // Unsorted input still produces earliest cohort first
+  assert.equal(singleRes.cohorts[0].cohortMonth, '2026-09');
+  assert.equal(singleRes.cohorts[1].cohortMonth, '2026-10');
+
+  // Duplicate full records when order_id is omitted + partial missing cost + calendar invalid date
+  const dupNoId = [
+    'customer_id,order_date,revenue,cost',
+    'C1,2026-10-01,1000,400',
+    'C1,2026-10-01,1000,400',
+    'C2,2026-10-02,1500,',
+    'C3,2026-02-30,900,300'
+  ].join('\n');
+  const dupRes = toolkit.analyzeCustomerCohorts(dupNoId);
+  assert.equal(dupRes.validation.valid, true);
+  assert.equal(dupRes.validation.duplicateCount, 1);
+  assert.equal(dupRes.validation.invalidCount, 1);
+  assert.equal(dupRes.summary.totalOrders, 2);
+  assert.equal(dupRes.summary.grossMarginPct, 60);
+  assert.ok(dupRes.validation.warnings.some((w) => w.includes('omitted cost')));
+
+  // Empty, header-only, and invalid CSVs
+  assert.equal(toolkit.analyzeCustomerCohorts('').validation.valid, false);
+  assert.equal(toolkit.analyzeCustomerCohorts('order_id,customer_id,order_date,revenue\n').validation.valid, false);
+  assert.equal(toolkit.analyzeCustomerCohorts('col1,col2\na,b\n').validation.valid, false);
+
+  // Built-in template validates cleanly
+  const tplRes = toolkit.analyzeCustomerCohorts(toolkit.CUSTOMER_CSV_TEMPLATE);
+  assert.equal(tplRes.validation.valid, true);
+  assert.equal(tplRes.summary.totalOrders, 5);
+  assert.equal(tplRes.summary.uniqueCustomers, 3);
+});
+
+test('PerfStorage Phase 2: renameProfile migrates client reports, prevents silent overwrite, preserves legacy localStorage, and filters reports', async () => {
+  const lsBacking = {
+    pmt_client_profiles_v1: JSON.stringify({
+      'Old Agency Client': { aov: 1200, targetCpa: 300 },
+      'Locked Client': { aov: 2000, targetCpa: 500 }
+    }),
+    pmt_analysis_history_v1: JSON.stringify([
+      { id: 'rep-1', brand: 'Old Agency Client', period: 'Dec W1', spend: 5000, revenue: 18000, conversions: 15, cpa: 333, roas: 3.6 }
+    ])
+  };
+  const mockLs = {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(lsBacking, k) ? lsBacking[k] : null),
+    setItem: (k, v) => { lsBacking[k] = String(v); },
+    removeItem: () => { throw new Error('Legacy localStorage keys must not be deleted'); }
+  };
+
+  const store = storage.createWorkspaceStore({ indexedDB: null, localStorage: mockLs });
+  await store.migrateFromLocalStorage();
+
+  // Verify legacy localStorage data stayed intact
+  assert.ok(lsBacking.pmt_client_profiles_v1.includes('Old Agency Client'));
+  assert.ok(lsBacking.pmt_analysis_history_v1.includes('rep-1'));
+
+  // Renaming to existing client rejects without overwrite; renaming cleanly updates reports
+  await assert.rejects(() => store.renameProfile('Old Agency Client', 'Locked Client'), /already exists/i);
+  const renameRes = await store.renameProfile('Old Agency Client', 'Renamed Client');
+  assert.equal(renameRes.reportsUpdated, 1);
+  const repLoaded = await store.getReport('rep-1');
+  assert.equal(repLoaded.clientName, 'Renamed Client');
+
+  // Preventing silent overwrite on duplicate report ID
+  await assert.rejects(
+    () => store.saveReport({ id: 'rep-1', title: 'Overwrite Attempt', clientName: 'Renamed Client' }),
+    /already exists/i
+  );
+
+  // Merge backup avoids silently overwriting modified duplicate report IDs
+  const modifiedBackup = JSON.stringify({
+    schemaVersion: 2,
+    profiles: { 'Renamed Client': { name: 'Renamed Client', aov: 1200 } },
+    reports: [{ id: 'rep-1', title: 'Backup Version', clientName: 'Renamed Client', updatedAt: '2026-12-20T00:00:00.000Z' }]
+  });
+  await store.importBackupJson(modifiedBackup, 'merge');
+  const reportsAfterMerge = await store.listReports();
+  assert.equal(reportsAfterMerge.length, 2);
+  assert.ok(reportsAfterMerge.some((r) => r.title.includes('(Restored Copy)')));
+
+  // Report search and filter helper across types, client, and date
+  await store.saveReport({ id: 'rep-econ', title: 'SKUs Q4', clientName: 'Renamed Client', type: 'unit-economics' });
+  await store.saveReport({ id: 'rep-intel', title: 'P0 Actions', clientName: 'Locked Client', type: 'intelligence' });
+  const allR = await store.listReports();
+  assert.equal(storage.filterReports(allR, { type: 'unit-economics' }).length, 1);
+  assert.equal(storage.filterReports(allR, { clientName: 'Locked Client' }).length, 1);
+  assert.equal(storage.filterReports(allR, { query: 'skus' }).length, 1);
+  const datedReports = [
+    { id: 'd-old', title: 'Old Snap', clientName: 'A', type: 'ad-analysis', updatedAt: '2026-11-01T10:00:00.000Z' },
+    { id: 'd-recent', title: 'Recent Snap', clientName: 'A', type: 'unit-economics', updatedAt: '2026-12-26T10:00:00.000Z' }
+  ];
+  assert.equal(storage.filterReports(datedReports, { datePreset: '7d', nowMs: Date.parse('2026-12-27T12:00:00Z') }).length, 1);
+  assert.equal(storage.filterReports(datedReports, { datePreset: '7d', nowMs: Date.parse('2026-12-27T12:00:00Z') })[0].id, 'd-recent');
+  assert.equal(storage.filterReports(datedReports, { dateFrom: '2026-12-25', dateTo: '2026-12-28' }).length, 1);
 });
