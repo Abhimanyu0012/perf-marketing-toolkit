@@ -1,0 +1,27 @@
+{
+  "name": "perf-marketing-toolkit",
+  "version": "1.0.0",
+  "description": "Zero-dependency performance marketing unit economics calculator, Meta/Google Ads CSV diagnostic analyzer, and UTM governance toolkit built for Indian D2C & agency workflows.",
+  "main": "src/metrics.js",
+  "bin": {
+    "perf-toolkit": "bin/cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/metrics.test.js",
+    "analyze:meta": "node bin/cli.js analyze samples/meta-d2c-simulated.csv --target-cpa 420",
+    "analyze:google": "node bin/cli.js analyze samples/google-search-simulated.csv --target-cpa 350"
+  },
+  "keywords": [
+    "performance-marketing",
+    "meta-ads",
+    "google-ads",
+    "unit-economics",
+    "utm-builder",
+    "d2c-india"
+  ],
+  "author": "Abhimanyu K",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
