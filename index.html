@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Performance Marketing Toolkit — Unit Economics, Ad Diagnostics &amp; UTM QA</title>
-  <meta name="description" content="Open-source Indian D2C unit economics calculator, Meta/Google Ads CSV diagnostic analyzer, and GA4-clean UTM builder by Abhimanyu K.">
+  <title>Performance Marketing Toolkit — Ad Diagnostics, Charts, MER &amp; Unit Economics</title>
+  <meta name="description" content="Client-side Indian D2C unit economics calculator, Meta/Google Ads CSV diagnostic charts, campaign & period comparator, PDF reporting, and GA4-clean UTM builder.">
   <style>
     :root {
       --bg: #0b0f17;
@@ -34,7 +34,7 @@
       -webkit-font-smoothing: antialiased;
     }
     .wrap {
-      max-width: 1080px;
+      max-width: 1140px;
       margin: 0 auto;
       padding: 20px 16px 48px;
     }
@@ -46,7 +46,7 @@
       gap: 12px;
       padding-bottom: 16px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 18px;
+      margin-bottom: 14px;
     }
     .kicker {
       font-family: var(--mono);
@@ -57,19 +57,20 @@
     }
     h1 {
       margin: 4px 0 6px;
-      font-size: 1.5rem;
+      font-size: 1.48rem;
       line-height: 1.25;
     }
     .sub {
       margin: 0;
       color: var(--muted);
-      font-size: 0.9rem;
-      max-width: 68ch;
+      font-size: 0.89rem;
+      max-width: 70ch;
     }
     .header-links {
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
+      align-items: center;
     }
     .pill-link {
       display: inline-flex;
@@ -84,19 +85,43 @@
       font-weight: 600;
     }
     .pill-link:hover { border-color: var(--accent); }
+    .workspace-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+    }
+    .workspace-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .workspace-controls select, .workspace-controls input {
+      width: auto;
+      min-width: 170px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
     .tabs {
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
     .tab-btn {
       background: var(--surface);
       color: var(--muted);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 14px;
-      font-size: 0.88rem;
+      padding: 9px 13px;
+      font-size: 0.85rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -109,7 +134,7 @@
     .panel.active { display: block; }
     .grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
       gap: 16px;
     }
     .card {
@@ -117,21 +142,22 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 16px;
+      margin-bottom: 16px;
     }
     .card h2 {
       margin: 0 0 12px;
-      font-size: 1.05rem;
+      font-size: 1.03rem;
     }
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
       gap: 10px;
     }
     label {
       display: flex;
       flex-direction: column;
       gap: 4px;
-      font-size: 0.78rem;
+      font-size: 0.77rem;
       color: var(--muted);
     }
     input, select, textarea {
@@ -142,7 +168,7 @@
       background: var(--surface-2);
       color: var(--text);
       font-family: var(--sans);
-      font-size: 0.88rem;
+      font-size: 0.87rem;
     }
     input:focus, select:focus, textarea:focus {
       outline: none;
@@ -160,7 +186,7 @@
       color: var(--text);
       border-radius: 8px;
       padding: 8px 12px;
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -169,6 +195,26 @@
       background: var(--accent);
       border-color: var(--accent);
       color: #fff;
+    }
+    .btn-ok {
+      background: rgba(34, 197, 94, 0.16);
+      border-color: #22c55e;
+      color: #86efac;
+    }
+    .drop-zone {
+      border: 1.5px dashed var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+      background: var(--surface-2);
+      margin-bottom: 12px;
+      font-size: 0.84rem;
+      color: var(--muted);
+      transition: border-color 0.15s ease;
+    }
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      color: var(--text);
     }
     .kpi-grid {
       display: grid;
@@ -182,18 +228,36 @@
       padding: 10px 12px;
     }
     .kpi-label {
-      font-size: 0.74rem;
+      font-size: 0.73rem;
       color: var(--muted);
     }
     .kpi-val {
       font-family: var(--mono);
-      font-size: 1.15rem;
+      font-size: 1.1rem;
       font-weight: 700;
       margin-top: 2px;
     }
     .ok { color: var(--ok); }
     .warn { color: var(--warn); }
     .danger { color: var(--danger); }
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .chart-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .chart-title {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
     .table-wrap {
       overflow-x: auto;
       border: 1px solid var(--border);
@@ -203,11 +267,11 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.82rem;
+      font-size: 0.81rem;
     }
     th, td {
       text-align: left;
-      padding: 9px 10px;
+      padding: 8px 10px;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
@@ -221,23 +285,36 @@
       padding: 2px 8px;
       border-radius: 999px;
       font-family: var(--mono);
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 600;
       margin: 2px 4px 2px 0;
     }
-    .badge-win { background: var(--ok-soft); color: var(--ok); }
-    .badge-high { background: var(--danger-soft); color: var(--danger); }
-    .badge-medium { background: var(--warn-soft); color: var(--warn); }
+    .badge-win, .badge-P2 { background: var(--ok-soft); color: var(--ok); }
+    .badge-high, .badge-P0 { background: var(--danger-soft); color: var(--danger); }
+    .badge-medium, .badge-P1 { background: var(--warn-soft); color: var(--warn); }
     .badge-info, .badge-neutral { background: var(--accent-soft); color: #93c5fd; }
+    .rec-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .rec-card ul {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      font-size: 0.81rem;
+      color: var(--muted);
+    }
     .code-box {
       font-family: var(--mono);
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       background: #070a10;
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px;
       white-space: pre-wrap;
-      word-break: break-all;
+      word-break: break-word;
       color: #cbd5e1;
     }
     .checklist {
@@ -254,21 +331,18 @@
       border-radius: 8px;
       background: var(--surface-2);
       border: 1px solid var(--border);
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       color: var(--text);
       cursor: pointer;
     }
-    .check-item input {
-      width: auto;
-      margin-top: 3px;
-    }
+    .check-item input { width: auto; margin-top: 3px; }
     .note {
       font-size: 0.78rem;
       color: var(--muted);
-      margin-top: 10px;
+      margin-top: 8px;
     }
     footer {
-      margin-top: 28px;
+      margin-top: 24px;
       padding-top: 14px;
       border-top: 1px solid var(--border);
       font-size: 0.78rem;
@@ -278,28 +352,57 @@
       justify-content: space-between;
       gap: 8px;
     }
+    #printOnlyReport { display: none; }
+
+    @media print {
+      body { background: #ffffff; color: #111827; }
+      .wrap > *:not(#printOnlyReport) { display: none !important; }
+      #printOnlyReport {
+        display: block !important;
+        font-family: var(--sans);
+        color: #111827;
+      }
+      #printOnlyReport h1, #printOnlyReport h2 { color: #111827; margin: 14px 0 6px; }
+      #printOnlyReport table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 11px; }
+      #printOnlyReport th, #printOnlyReport td { border: 1px solid #d1d5db; padding: 6px 8px; color: #111827; background: #fff; }
+      #printOnlyReport th { background: #f3f4f6; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header>
       <div>
-        <div class="kicker">Open-Source Ad-Ops &amp; Unit Economics Lab</div>
+        <div class="kicker">Open-Source Ad-Ops &amp; Marketing Intelligence Workbench</div>
         <h1>Performance Marketing Toolkit</h1>
         <p class="sub">
-          Client-side Indian D2C unit economics calculator, Meta/Google Ads CSV diagnostic analyzer, and GA4-clean UTM builder. Built for junior media buyers — zero tracking, zero data uploaded.
+          Works with real Meta Ads, Google Ads &amp; store order exports — plus client-side unit economics, SVG charts, campaign/period comparisons, and PDF reporting. Zero server uploads.
         </p>
       </div>
       <div class="header-links">
-        <a class="pill-link" href="https://github.com/Abhimanyu0012/perf-marketing-toolkit" target="_blank" rel="noopener noreferrer">GitHub Repo ↗</a>
+        <button type="button" class="btn btn-ok" id="printPdfBtn">Download PDF Report</button>
+        <a class="pill-link" href="https://github.com/Abhimanyu0012/perf-marketing-toolkit" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
         <a class="pill-link" href="https://abhimanyu0012.github.io/" target="_blank" rel="noopener noreferrer">Portfolio ↗</a>
       </div>
     </header>
 
+    <!-- LOCAL CLIENT WORKSPACE -->
+    <section class="workspace-bar" aria-label="Client workspace profiles">
+      <div class="workspace-controls">
+        <span class="kicker">Client Workspace:</span>
+        <select id="clientSelect" aria-label="Select saved client workspace"></select>
+        <input type="text" id="newClientName" placeholder="New client name..." aria-label="New client name">
+        <button type="button" class="btn" id="saveClientBtn">Save Preset</button>
+      </div>
+      <span class="note" style="margin:0;">Saved in your browser only (<code>localStorage</code>) — no server account required.</span>
+    </section>
+
     <nav class="tabs" aria-label="Toolkit modules">
       <button type="button" class="tab-btn active" data-tab="econ">1. Unit Economics &amp; Budget</button>
-      <button type="button" class="tab-btn" data-tab="csv">2. Ad CSV Diagnostics</button>
-      <button type="button" class="tab-btn" data-tab="utm">3. UTM Builder &amp; QA</button>
+      <button type="button" class="tab-btn" data-tab="csv">2. Ad CSV, Charts &amp; MER</button>
+      <button type="button" class="tab-btn" data-tab="compare">3. Campaign &amp; Date Comparison</button>
+      <button type="button" class="tab-btn" data-tab="intel">4. Marketing Intelligence</button>
+      <button type="button" class="tab-btn" data-tab="utm">5. UTM Builder &amp; QA</button>
     </nav>
 
     <!-- TAB 1: UNIT ECONOMICS -->
@@ -322,7 +425,7 @@
             <label>Target Profit / Order (Rs)<input type="number" id="econProfit" value="200" min="0"></label>
             <label>Orders / Customer (LTV)<input type="number" id="econRepeat" value="1.5" min="1" step="0.1"></label>
           </div>
-          <p class="note">RTO allowance models COD/return friction common in Indian D2C before calling a campaign profitable.</p>
+          <p class="note">Models GST, UPI/Card fee, and COD/RTO allowance before setting Target CPA.</p>
         </div>
 
         <div class="card">
@@ -339,23 +442,34 @@
       </div>
     </section>
 
-    <!-- TAB 2: CSV DIAGNOSTICS -->
+    <!-- TAB 2: CSV DIAGNOSTICS & CHARTS -->
     <section id="tab-csv" class="panel">
       <div class="card">
-        <h2>Meta / Google Ads CSV Analyzer (100% Client-Side)</h2>
+        <h2>Meta / Google Ads CSV Analyzer &amp; Visual Charts</h2>
+        <div class="drop-zone" id="csvDropZone">
+          Drag &amp; drop a real Meta Ads Manager or Google Ads CSV export here, or use the buttons below.
+        </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-primary" id="loadMetaSample">Load Simulated Meta D2C CSV</button>
-          <button type="button" class="btn" id="loadGoogleSample">Load Simulated Google Search CSV</button>
+          <button type="button" class="btn btn-primary" id="loadMetaSample">Simulated Meta D2C CSV</button>
+          <button type="button" class="btn" id="loadGoogleSample">Simulated Google Search CSV</button>
           <label class="btn" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-            Upload CSV
+            Upload Real CSV
             <input type="file" id="csvFile" accept=".csv,text/csv" style="display:none;">
           </label>
+          <button type="button" class="btn btn-ok" id="printPdfBtn2">Download PDF Report</button>
         </div>
-        <div class="form-grid" style="max-width:460px; margin-bottom:12px;">
-          <label>Target CPA (Rs)<input type="number" id="csvTargetCpa" value="420" min="0"></label>
+
+        <div class="form-grid" style="margin-bottom:12px;">
           <label>Account / Brand Label<input type="text" id="csvBrand" value="MotoGear (Simulated)"></label>
+          <label>Target CPA (Rs)<input type="number" id="csvTargetCpa" value="420" min="0"></label>
+          <label>Actual Store Revenue (Rs, optional for True MER)<input type="number" id="csvActualRev" value="0" min="0" placeholder="Shopify / Razorpay total"></label>
+          <label>Report Period Label<input type="text" id="csvPeriod" value="Last 7 Days"></label>
         </div>
+
         <div class="kpi-grid" id="csvBlended"></div>
+
+        <div class="charts-grid" id="chartsGrid"></div>
+
         <div class="table-wrap">
           <table>
             <thead>
@@ -373,17 +487,98 @@
             <tbody id="csvTableBody"></tbody>
           </table>
         </div>
+
         <div style="margin-top:16px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
             <h2 style="margin:0;">Weekly Agency Report (Markdown)</h2>
-            <button type="button" class="btn" id="copyReportBtn">Copy Report</button>
+            <button type="button" class="btn" id="copyReportBtn">Copy Markdown</button>
           </div>
           <div class="code-box" id="reportPreview"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: UTM & QA -->
+    <!-- TAB 3: CAMPAIGN & PERIOD COMPARISON -->
+    <section id="tab-compare" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Side-by-Side Campaign Comparator</h2>
+          <div class="form-grid" style="margin-bottom:12px;">
+            <label>Campaign A<select id="cmpCampA"></select></label>
+            <label>Campaign B<select id="cmpCampB"></select></label>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Metric</th>
+                  <th>Campaign A</th>
+                  <th>Campaign B</th>
+                  <th>Delta (A - B)</th>
+                  <th>Leader</th>
+                </tr>
+              </thead>
+              <tbody id="cmpCampBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Period-over-Period Comparison (Date Shifts)</h2>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" id="loadPrevSampleBtn">Load Simulated Previous Week</button>
+            <label class="btn" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+              Upload Previous Period CSV
+              <input type="file" id="prevCsvFile" accept=".csv,text/csv" style="display:none;">
+            </label>
+          </div>
+          <div class="kpi-grid" id="periodDeltas"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Matched Campaign</th>
+                  <th>Spend Δ</th>
+                  <th>CPA Now vs Prev</th>
+                  <th>CPA Δ</th>
+                  <th>ROAS Now vs Prev</th>
+                </tr>
+              </thead>
+              <tbody id="periodBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: MARKETING INTELLIGENCE -->
+    <section id="tab-intel" class="panel">
+      <div class="card">
+        <h2>Prioritized Recommendations &amp; Creative Improvement Brief</h2>
+        <p class="note" style="margin-top:0; margin-bottom:12px;">
+          Generated deterministically from your loaded dataset using Meta Ads, Google Ads, and CRO rules.
+        </p>
+        <div id="intelList"></div>
+      </div>
+
+      <div class="card">
+        <h2>Optional AI Executive Summary (Bring Your Own Key)</h2>
+        <p class="note" style="margin-top:0;">
+          No API keys are hardcoded. Paste a Groq API key in memory for a client-ready narrative, or copy the structured prompt below into any AI chat for free.
+        </p>
+        <div class="form-grid" style="margin-bottom:10px;">
+          <label>Groq API Key (Memory only, optional)<input type="password" id="byokKey" placeholder="gsk_... (never saved)"></label>
+          <label>Model<input type="text" id="byokModel" value="llama-3.3-70b-versatile"></label>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-primary" id="runAiBtn">Generate AI Narrative (Groq)</button>
+          <button type="button" class="btn" id="copyAiPromptBtn">Copy Structured AI Prompt</button>
+        </div>
+        <div class="code-box" id="aiOutput">Click "Copy Structured AI Prompt" or supply your own Groq key to generate a natural-language client summary.</div>
+      </div>
+    </section>
+
+    <!-- TAB 5: UTM & QA -->
     <section id="tab-utm" class="panel">
       <div class="grid-2">
         <div class="card">
@@ -424,9 +619,12 @@
       </div>
     </section>
 
+    <!-- PRINT-ONLY EXECUTIVE PDF REPORT -->
+    <section id="printOnlyReport" aria-hidden="true"></section>
+
     <footer>
       <span>Built by Abhimanyu K · MIT License · Shared core engine in <code>src/metrics.js</code></span>
-      <span>Sample datasets are clearly labeled as simulated practice data.</span>
+      <span>Real CSV uploads stay 100% in your browser. Built-in samples are labeled as simulated data.</span>
     </footer>
   </div>
 
@@ -446,6 +644,15 @@
         'MG_LP_Test_PhoneMount_Static (Simulated),Meta Ads,5200,42000,630,380,4,5996,1.7,168'
       ].join('\n');
 
+      var SAMPLE_META_PREV_CSV = [
+        'Campaign name,Channel,Amount spent (INR),Impressions,Link clicks,Landing page views,Purchases,Purchase conversion value,Frequency,Hours active',
+        'MG_TOF_Broad_HelmetMount_UGC (Simulated),Meta Ads,8000,89000,1320,1040,19,28481,1.4,168',
+        'MG_TOF_Interest_Riders_Static (Simulated),Meta Ads,5800,62000,480,380,7,10493,1.6,168',
+        'MG_MOF_ProductDemo_Carousel (Simulated),Meta Ads,4500,31000,360,295,10,14990,2.3,168',
+        'MG_BOF_DPA_CartAbandoners (Simulated),Meta Ads,3200,13200,235,195,12,17988,2.4,168',
+        'MG_LP_Test_PhoneMount_Static (Simulated),Meta Ads,4500,38000,560,390,6,8994,1.5,168'
+      ].join('\n');
+
       var SAMPLE_GOOGLE_CSV = [
         'Campaign name,Channel,Amount spent (INR),Impressions,Link clicks,Conversions,Conversion value,Hours active',
         'Search_Exact_Emergency_Repair_Chd (Simulated),Google Ads,8400,7200,310,34,0,168',
@@ -454,12 +661,28 @@
         'Search_Brand_Terms_Protect (Simulated),Google Ads,1500,2800,140,22,0,168'
       ].join('\n');
 
+      var DEFAULT_PROFILES = {
+        'MotoGear D2C (Simulated)': { aov: 1499, cogs: 520, shipping: 90, pay: 2, rto: 8, gst: 12, profit: 200, repeat: 1.5, targetCpa: 420 },
+        'Local Service Lead-Gen (Simulated)': { aov: 2500, cogs: 900, shipping: 0, pay: 0, rto: 0, gst: 18, profit: 600, repeat: 1.3, targetCpa: 350 }
+      };
+
+      var STORAGE_KEY = 'pmt_client_profiles_v1';
       var currentCsvText = SAMPLE_META_CSV;
+      var prevCsvText = SAMPLE_META_PREV_CSV;
+      var lastAnalysis = null;
 
       function el(tag, className, text) {
         var node = document.createElement(tag);
         if (className) node.className = className;
         if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function svgEl(tag, attrs) {
+        var node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        Object.keys(attrs || {}).forEach(function (k) {
+          node.setAttribute(k, String(attrs[k]));
+        });
         return node;
       }
 
@@ -472,6 +695,75 @@
           container.appendChild(box);
         });
       }
+
+      // Client Workspaces (localStorage)
+      function getProfiles() {
+        try {
+          var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          return Object.assign({}, DEFAULT_PROFILES, saved);
+        } catch (e) {
+          return Object.assign({}, DEFAULT_PROFILES);
+        }
+      }
+
+      function refreshClientDropdown(selectedName) {
+        var profiles = getProfiles();
+        var select = document.getElementById('clientSelect');
+        select.textContent = '';
+        Object.keys(profiles).forEach(function (name) {
+          var opt = el('option', '', name);
+          opt.value = name;
+          if (name === selectedName) opt.selected = true;
+          select.appendChild(opt);
+        });
+      }
+
+      function applyProfile(name) {
+        var profiles = getProfiles();
+        var p = profiles[name];
+        if (!p) return;
+        document.getElementById('econAov').value = p.aov;
+        document.getElementById('econCogs').value = p.cogs;
+        document.getElementById('econShip').value = p.shipping;
+        document.getElementById('econPay').value = p.pay;
+        document.getElementById('econRto').value = p.rto;
+        document.getElementById('econGst').value = p.gst;
+        document.getElementById('econProfit').value = p.profit;
+        document.getElementById('econRepeat').value = p.repeat;
+        document.getElementById('csvTargetCpa').value = p.targetCpa;
+        document.getElementById('csvBrand').value = name;
+        updateEcon();
+        updateCsvAnalysis();
+      }
+
+      document.getElementById('clientSelect').addEventListener('change', function (e) {
+        applyProfile(e.target.value);
+      });
+
+      document.getElementById('saveClientBtn').addEventListener('click', function () {
+        var name = document.getElementById('newClientName').value.trim();
+        if (!name) return;
+        var profile = {
+          aov: Number(document.getElementById('econAov').value) || 0,
+          cogs: Number(document.getElementById('econCogs').value) || 0,
+          shipping: Number(document.getElementById('econShip').value) || 0,
+          pay: Number(document.getElementById('econPay').value) || 0,
+          rto: Number(document.getElementById('econRto').value) || 0,
+          gst: Number(document.getElementById('econGst').value) || 0,
+          profit: Number(document.getElementById('econProfit').value) || 0,
+          repeat: Number(document.getElementById('econRepeat').value) || 1,
+          targetCpa: Number(document.getElementById('csvTargetCpa').value) || 0
+        };
+        try {
+          var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+          saved[name] = profile;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+          document.getElementById('newClientName').value = '';
+          refreshClientDropdown(name);
+          document.getElementById('csvBrand').value = name;
+          updateCsvAnalysis();
+        } catch (e) {}
+      });
 
       // Tabs
       document.querySelectorAll('.tab-btn').forEach(function (btn) {
@@ -527,44 +819,95 @@
         });
 
       document.getElementById('presetD2c').addEventListener('click', function () {
-        document.getElementById('econAov').value = 1499;
-        document.getElementById('econCogs').value = 520;
-        document.getElementById('econShip').value = 90;
-        document.getElementById('econPay').value = 2;
-        document.getElementById('econRto').value = 8;
-        document.getElementById('econGst').value = 12;
-        document.getElementById('econProfit').value = 200;
-        document.getElementById('econRepeat').value = 1.5;
-        updateEcon();
+        applyProfile('MotoGear D2C (Simulated)');
+        refreshClientDropdown('MotoGear D2C (Simulated)');
       });
 
       document.getElementById('presetLead').addEventListener('click', function () {
-        document.getElementById('econAov').value = 2500;
-        document.getElementById('econCogs').value = 900;
-        document.getElementById('econShip').value = 0;
-        document.getElementById('econPay').value = 0;
-        document.getElementById('econRto').value = 0;
-        document.getElementById('econGst').value = 18;
-        document.getElementById('econProfit').value = 600;
-        document.getElementById('econRepeat').value = 1.3;
-        updateEcon();
+        applyProfile('Local Service Lead-Gen (Simulated)');
+        refreshClientDropdown('Local Service Lead-Gen (Simulated)');
       });
+
+      // SVG Horizontal Bar Charts (zero CDN, XSS-safe)
+      function buildBarChart(title, campaigns, metricKey, suffix, prefix, color, targetLine) {
+        var box = el('div', 'chart-box');
+        box.appendChild(el('div', 'chart-title', title));
+
+        var slice = campaigns.slice(0, 6);
+        var maxVal = Math.max.apply(null, slice.map(function (c) { return c[metricKey] || 0; }).concat([targetLine || 0, 1]));
+        var rowH = 26;
+        var svgH = slice.length * rowH + 14;
+        var labelW = 135;
+        var barAreaW = 175;
+        var svg = svgEl('svg', { viewBox: '0 0 370 ' + svgH, width: '100%', height: String(svgH), role: 'img', 'aria-label': title });
+
+        if (targetLine && targetLine > 0) {
+          var tx = labelW + Math.min(1, targetLine / maxVal) * barAreaW;
+          svg.appendChild(svgEl('line', {
+            x1: tx, y1: 0, x2: tx, y2: svgH - 6,
+            stroke: '#f59e0b', 'stroke-width': 1.5, 'stroke-dasharray': '3,3'
+          }));
+        }
+
+        slice.forEach(function (c, i) {
+          var y = i * rowH + 6;
+          var shortName = c.name.replace(/\s*\(Simulated\)/i, '');
+          if (shortName.length > 20) shortName = shortName.slice(0, 19) + '…';
+
+          var txt = svgEl('text', { x: 0, y: y + 12, fill: '#9aa9c1', 'font-size': '10', 'font-family': 'sans-serif' });
+          txt.textContent = shortName;
+          svg.appendChild(txt);
+
+          var val = c[metricKey] || 0;
+          var w = Math.max(2, (val / maxVal) * barAreaW);
+          svg.appendChild(svgEl('rect', {
+            x: labelW, y: y + 2, width: w, height: 14, rx: 3, fill: color
+          }));
+
+          var valTxt = svgEl('text', { x: labelW + w + 5, y: y + 12, fill: '#e6edf7', 'font-size': '10', 'font-family': 'monospace' });
+          valTxt.textContent = (prefix || '') + val + (suffix || '');
+          svg.appendChild(valTxt);
+        });
+
+        box.appendChild(svg);
+        return box;
+      }
+
+      function renderCharts(analysis) {
+        var grid = document.getElementById('chartsGrid');
+        grid.textContent = '';
+        if (!analysis.campaigns.length) return;
+        grid.appendChild(buildBarChart('CTR (%) by Campaign', analysis.campaigns, 'ctr', '%', '', '#3b82f6'));
+        grid.appendChild(buildBarChart('CPC (Rs) by Campaign', analysis.campaigns, 'cpc', '', 'Rs ', '#60a5fa'));
+        grid.appendChild(buildBarChart('CPA (Rs) vs Target Line', analysis.campaigns, 'cpa', '', 'Rs ', '#f59e0b', analysis.targetCpa));
+        grid.appendChild(buildBarChart('Platform ROAS (x)', analysis.campaigns, 'roas', 'x', '', '#22c55e'));
+      }
 
       // Tab 2: CSV Diagnostics
       function updateCsvAnalysis() {
         var targetCpa = Number(document.getElementById('csvTargetCpa').value) || 0;
+        var actualRevenue = Number(document.getElementById('csvActualRev').value) || 0;
         var brand = document.getElementById('csvBrand').value || 'Account Review';
-        var analysis = T.analyzeCampaigns(currentCsvText, { targetCpa: targetCpa });
+        var period = document.getElementById('csvPeriod').value || 'Last 7 Days';
+
+        var analysis = T.analyzeCampaigns(currentCsvText, { targetCpa: targetCpa, actualRevenue: actualRevenue });
+        lastAnalysis = analysis;
         var b = analysis.blended;
 
-        renderKpis(document.getElementById('csvBlended'), [
+        var kpiItems = [
           { label: 'Total Spend', value: 'Rs ' + b.spend },
           { label: 'Conversions', value: String(b.conversions) },
           { label: 'Blended CPA', value: 'Rs ' + b.cpa, tone: targetCpa > 0 && b.cpa <= targetCpa ? 'ok' : 'warn' },
           { label: 'Platform ROAS', value: b.roas + 'x' },
           { label: 'Blended CTR', value: b.ctr + '%' },
           { label: 'Blended CVR', value: b.cvr + '%' }
-        ]);
+        ];
+        if (b.mer !== null) {
+          kpiItems.push({ label: 'True Store MER', value: b.mer + 'x', tone: b.mer >= 2.5 ? 'ok' : 'warn' });
+        }
+        renderKpis(document.getElementById('csvBlended'), kpiItems);
+
+        renderCharts(analysis);
 
         var tbody = document.getElementById('csvTableBody');
         tbody.textContent = '';
@@ -590,9 +933,254 @@
 
         document.getElementById('reportPreview').textContent = T.generateWeeklyReport(analysis, {
           brand: brand,
-          period: '7-Day Snapshot'
+          period: period
+        });
+
+        populateCampaignComparators(analysis);
+        updatePeriodComparison();
+        renderIntelligence(analysis, brand);
+        buildPrintView(analysis, brand, period);
+      }
+
+      // Tab 3: Campaign & Period Comparators
+      function populateCampaignComparators(analysis) {
+        var selA = document.getElementById('cmpCampA');
+        var selB = document.getElementById('cmpCampB');
+        selA.textContent = '';
+        selB.textContent = '';
+        analysis.campaigns.forEach(function (c, idx) {
+          var optA = el('option', '', c.name);
+          optA.value = String(idx);
+          var optB = el('option', '', c.name);
+          optB.value = String(idx);
+          if (idx === 0) optA.selected = true;
+          if (idx === Math.min(1, analysis.campaigns.length - 1)) optB.selected = true;
+          selA.appendChild(optA);
+          selB.appendChild(optB);
+        });
+        renderCampaignCompare();
+      }
+
+      function renderCampaignCompare() {
+        if (!lastAnalysis || !lastAnalysis.campaigns.length) return;
+        var a = lastAnalysis.campaigns[Number(document.getElementById('cmpCampA').value) || 0];
+        var b = lastAnalysis.campaigns[Number(document.getElementById('cmpCampB').value) || 0];
+        var rows = T.compareTwoCampaigns(a, b);
+        var tbody = document.getElementById('cmpCampBody');
+        tbody.textContent = '';
+        rows.forEach(function (r) {
+          var tr = document.createElement('tr');
+          tr.appendChild(el('td', '', r.metric));
+          tr.appendChild(el('td', '', String(r.a)));
+          tr.appendChild(el('td', '', String(r.b)));
+          tr.appendChild(el('td', '', (r.diff > 0 ? '+' : '') + r.diff));
+          tr.appendChild(el('td', '', r.leader));
+          tbody.appendChild(tr);
         });
       }
+
+      document.getElementById('cmpCampA').addEventListener('change', renderCampaignCompare);
+      document.getElementById('cmpCampB').addEventListener('change', renderCampaignCompare);
+
+      function fmtDelta(val, invertGood) {
+        if (val === null || val === undefined) return { text: 'N/A', tone: '' };
+        var sign = val > 0 ? '+' : '';
+        var good = invertGood ? val < 0 : val > 0;
+        return { text: sign + val + '%', tone: val === 0 ? '' : (good ? 'ok' : 'danger') };
+      }
+
+      function updatePeriodComparison() {
+        if (!lastAnalysis) return;
+        var targetCpa = Number(document.getElementById('csvTargetCpa').value) || 0;
+        var prevAnalysis = T.analyzeCampaigns(prevCsvText, { targetCpa: targetCpa });
+        var cmp = T.comparePeriods(lastAnalysis, prevAnalysis);
+        var d = cmp.blendedDeltas;
+
+        var cpaD = fmtDelta(d.cpaDeltaPct, true);
+        var roasD = fmtDelta(d.roasDeltaPct, false);
+        var convD = fmtDelta(d.conversionsDeltaPct, false);
+        var ctrD = fmtDelta(d.ctrDeltaPct, false);
+
+        renderKpis(document.getElementById('periodDeltas'), [
+          { label: 'Spend Δ', value: fmtDelta(d.spendDeltaPct, false).text },
+          { label: 'Conversions Δ', value: convD.text, tone: convD.tone },
+          { label: 'Blended CPA Δ', value: cpaD.text, tone: cpaD.tone },
+          { label: 'Platform ROAS Δ', value: roasD.text, tone: roasD.tone },
+          { label: 'CTR Δ', value: ctrD.text, tone: ctrD.tone }
+        ]);
+
+        var tbody = document.getElementById('periodBody');
+        tbody.textContent = '';
+        cmp.matchedCampaigns.forEach(function (m) {
+          var tr = document.createElement('tr');
+          tr.appendChild(el('td', '', m.name));
+          tr.appendChild(el('td', '', 'Rs ' + m.spendNow + ' vs ' + m.spendPrev));
+          tr.appendChild(el('td', '', 'Rs ' + m.cpaNow + ' vs ' + m.cpaPrev));
+          tr.appendChild(el('td', '', m.cpaDeltaPct !== null ? ((m.cpaDeltaPct > 0 ? '+' : '') + m.cpaDeltaPct + '%') : 'N/A'));
+          tr.appendChild(el('td', '', m.roasNow + 'x vs ' + m.roasPrev + 'x'));
+          tbody.appendChild(tr);
+        });
+      }
+
+      // Tab 4: Marketing Intelligence
+      function renderIntelligence(analysis, brand) {
+        var recs = T.generateRecommendations(analysis);
+        var list = document.getElementById('intelList');
+        list.textContent = '';
+
+        if (!recs.length) {
+          list.appendChild(el('p', 'note', 'No urgent leaks flagged in this snapshot.'));
+        } else {
+          recs.forEach(function (r) {
+            var card = el('div', 'rec-card');
+            var top = el('div', '');
+            top.appendChild(el('span', 'badge badge-' + r.priority, r.priority + ' · ' + r.category));
+            top.appendChild(el('strong', '', ' ' + r.campaign));
+            card.appendChild(top);
+            card.appendChild(el('div', 'note', 'Issue: ' + r.issue));
+            card.appendChild(el('div', 'note', 'Action: ' + r.action));
+            if (r.creativeAngles && r.creativeAngles.length) {
+              var ul = document.createElement('ul');
+              r.creativeAngles.forEach(function (ang) {
+                ul.appendChild(el('li', '', ang));
+              });
+              card.appendChild(ul);
+            }
+            list.appendChild(card);
+          });
+        }
+
+        // Prepare structured prompt for copy-paste or BYOK
+        window.__aiPromptText = [
+          'You are reviewing a weekly performance marketing report for ' + brand + '.',
+          'Write a concise 5-bullet client update covering wins, spend leaks, and next-week creative/bidding actions without inventing numbers.',
+          '',
+          document.getElementById('reportPreview').textContent
+        ].join('\n');
+      }
+
+      document.getElementById('copyAiPromptBtn').addEventListener('click', function () {
+        if (navigator.clipboard && window.__aiPromptText) {
+          navigator.clipboard.writeText(window.__aiPromptText);
+          document.getElementById('aiOutput').textContent = 'Copied structured prompt to clipboard. Paste into any AI chat for a narrative summary.';
+        }
+      });
+
+      document.getElementById('runAiBtn').addEventListener('click', function () {
+        var key = document.getElementById('byokKey').value.trim();
+        var model = document.getElementById('byokModel').value.trim() || 'llama-3.3-70b-versatile';
+        var out = document.getElementById('aiOutput');
+        if (!key) {
+          out.textContent = 'Enter a Groq API key above, or use "Copy Structured AI Prompt" to run without an API key.';
+          return;
+        }
+        out.textContent = 'Generating summary via Groq...';
+        fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + key
+          },
+          body: JSON.stringify({
+            model: model,
+            temperature: 0.3,
+            messages: [{ role: 'user', content: window.__aiPromptText || '' }]
+          })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (data.choices && data.choices[0] && data.choices[0].message) {
+              out.textContent = data.choices[0].message.content;
+            } else {
+              out.textContent = 'API error: ' + JSON.stringify(data.error || data);
+            }
+          })
+          .catch(function (err) {
+            out.textContent = 'Request failed: ' + err.message;
+          });
+      });
+
+      // Print / PDF Export Layout
+      function buildPrintView(analysis, brand, period) {
+        var root = document.getElementById('printOnlyReport');
+        root.textContent = '';
+        var b = analysis.blended;
+
+        root.appendChild(el('h1', '', 'Performance Marketing Report — ' + brand));
+        root.appendChild(el('p', '', 'Period: ' + period + ' | Generated locally via Performance Marketing Toolkit'));
+        root.appendChild(el('p', '', 'Blended Spend: Rs ' + b.spend + ' | Conversions: ' + b.conversions + ' | Blended CPA: Rs ' + b.cpa + ' | Platform ROAS: ' + b.roas + 'x' + (b.mer !== null ? ' | True Store MER: ' + b.mer + 'x' : '')));
+
+        var tbl = document.createElement('table');
+        var thead = document.createElement('thead');
+        var htr = document.createElement('tr');
+        ['Campaign', 'Spend (Rs)', 'CTR', 'CPC (Rs)', 'Conv.', 'CPA (Rs)', 'ROAS', 'Flags'].forEach(function (h) {
+          htr.appendChild(el('th', '', h));
+        });
+        thead.appendChild(htr);
+        tbl.appendChild(thead);
+
+        var tb = document.createElement('tbody');
+        analysis.campaigns.forEach(function (c) {
+          var tr = document.createElement('tr');
+          tr.appendChild(el('td', '', c.name));
+          tr.appendChild(el('td', '', String(c.spend)));
+          tr.appendChild(el('td', '', c.ctr + '%'));
+          tr.appendChild(el('td', '', String(c.cpc)));
+          tr.appendChild(el('td', '', String(c.conversions)));
+          tr.appendChild(el('td', '', String(c.cpa)));
+          tr.appendChild(el('td', '', c.roas + 'x'));
+          tr.appendChild(el('td', '', c.flags.map(function (f) { return f.code; }).join(', ')));
+          tb.appendChild(tr);
+        });
+        tbl.appendChild(tb);
+        root.appendChild(tbl);
+
+        root.appendChild(el('h2', '', 'Prioritized Actions'));
+        var ul = document.createElement('ul');
+        T.generateRecommendations(analysis).forEach(function (r) {
+          ul.appendChild(el('li', '', '[' + r.priority + ' · ' + r.category + '] ' + r.campaign + ' — ' + r.action));
+        });
+        root.appendChild(ul);
+      }
+
+      document.getElementById('printPdfBtn').addEventListener('click', function () { window.print(); });
+      document.getElementById('printPdfBtn2').addEventListener('click', function () { window.print(); });
+
+      // CSV File & Drag-Drop Handlers
+      function handleFileRead(file, target) {
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          var text = String(ev.target.result || '');
+          if (target === 'prev') {
+            prevCsvText = text;
+            updatePeriodComparison();
+          } else {
+            currentCsvText = text;
+            document.getElementById('csvBrand').value = file.name.replace(/\.csv$/i, '');
+            updateCsvAnalysis();
+          }
+        };
+        reader.readAsText(file);
+      }
+
+      var dropZone = document.getElementById('csvDropZone');
+      dropZone.addEventListener('dragover', function (e) { e.preventDefault(); dropZone.classList.add('dragover'); });
+      dropZone.addEventListener('dragleave', function () { dropZone.classList.remove('dragover'); });
+      dropZone.addEventListener('drop', function (e) {
+        e.preventDefault();
+        dropZone.classList.remove('dragover');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+          handleFileRead(e.dataTransfer.files[0], 'current');
+        }
+      });
+
+      document.getElementById('csvFile').addEventListener('change', function (e) {
+        handleFileRead(e.target.files && e.target.files[0], 'current');
+      });
+      document.getElementById('prevCsvFile').addEventListener('change', function (e) {
+        handleFileRead(e.target.files && e.target.files[0], 'prev');
+      });
 
       document.getElementById('loadMetaSample').addEventListener('click', function () {
         currentCsvText = SAMPLE_META_CSV;
@@ -608,27 +1196,21 @@
         updateCsvAnalysis();
       });
 
-      document.getElementById('csvFile').addEventListener('change', function (e) {
-        var file = e.target.files && e.target.files[0];
-        if (!file) return;
-        var reader = new FileReader();
-        reader.onload = function (ev) {
-          currentCsvText = String(ev.target.result || '');
-          document.getElementById('csvBrand').value = file.name.replace(/\.csv$/i, '');
-          updateCsvAnalysis();
-        };
-        reader.readAsText(file);
+      document.getElementById('loadPrevSampleBtn').addEventListener('click', function () {
+        prevCsvText = SAMPLE_META_PREV_CSV;
+        updatePeriodComparison();
       });
 
-      document.getElementById('csvTargetCpa').addEventListener('input', updateCsvAnalysis);
-      document.getElementById('csvBrand').addEventListener('input', updateCsvAnalysis);
+      ['csvTargetCpa', 'csvActualRev', 'csvBrand', 'csvPeriod'].forEach(function (id) {
+        document.getElementById(id).addEventListener('input', updateCsvAnalysis);
+      });
 
       document.getElementById('copyReportBtn').addEventListener('click', function () {
         var text = document.getElementById('reportPreview').textContent;
         if (navigator.clipboard) navigator.clipboard.writeText(text);
       });
 
-      // Tab 3: UTM & QA
+      // Tab 5: UTM & QA
       function updateUtm() {
         var res = T.buildUtmUrl({
           baseUrl: document.getElementById('utmBase').value,
@@ -687,6 +1269,7 @@
         b.addEventListener('change', updateQa);
       });
 
+      refreshClientDropdown('MotoGear D2C (Simulated)');
       updateEcon();
       updateCsvAnalysis();
       updateUtm();

@@ -34,8 +34,9 @@ function printHelp() {
     'Performance Marketing Toolkit CLI (by Abhimanyu K)',
     '',
     'Usage:',
-    '  node bin/cli.js analyze <csv-path> [--target-cpa 420] [--brand "MotoGear"] [--out report.md]',
-    '  node bin/cli.js econ --aov 1499 --cogs 520 --shipping 90 --payment-fee 2 --rto 8 --profit 250 --repeat 1.5',
+    '  node bin/cli.js analyze <csv-path> [--target-cpa 420] [--actual-revenue 82000] [--brand "MotoGear"] [--out report.md]',
+    '  node bin/cli.js compare <current.csv> <previous.csv> [--target-cpa 420]',
+    '  node bin/cli.js econ --aov 1499 --cogs 520 --shipping 90 --payment-fee 2 --rto 8 --profit 200 --repeat 1.5',
     '  node bin/cli.js utm --url https://example.com --source meta --medium paid-social --campaign tof_launch [--content video_01]',
     ''
   ].join('\n'));
@@ -62,7 +63,8 @@ function main() {
     }
     const csvText = fs.readFileSync(resolved, 'utf8');
     const analysis = toolkit.analyzeCampaigns(csvText, {
-      targetCpa: flags['target-cpa'] || 0
+      targetCpa: flags['target-cpa'] || 0,
+      actualRevenue: flags['actual-revenue'] || 0
     });
     const report = toolkit.generateWeeklyReport(analysis, {
       brand: flags.brand || path.basename(csvPath, '.csv'),
@@ -76,6 +78,22 @@ function main() {
     } else {
       console.log(report);
     }
+    return;
+  }
+
+  if (command === 'compare') {
+    const currPath = positional[0];
+    const prevPath = positional[1];
+    if (!currPath || !prevPath) {
+      console.error('Error: Provide both <current.csv> and <previous.csv>.');
+      process.exit(1);
+    }
+    const currText = fs.readFileSync(path.resolve(process.cwd(), currPath), 'utf8');
+    const prevText = fs.readFileSync(path.resolve(process.cwd(), prevPath), 'utf8');
+    const targetCpa = flags['target-cpa'] || 0;
+    const curr = toolkit.analyzeCampaigns(currText, { targetCpa: targetCpa });
+    const prev = toolkit.analyzeCampaigns(prevText, { targetCpa: targetCpa });
+    console.log(JSON.stringify(toolkit.comparePeriods(curr, prev), null, 2));
     return;
   }
 

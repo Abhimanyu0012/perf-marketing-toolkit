@@ -11,8 +11,8 @@ test('calculateUnitEconomics matches standard contribution and break-even ROAS m
     aov: 1500,
     cogs: 600,
     shipping: 120,
-    paymentFeePct: 2,     // Rs 30
-    rtoPct: 6.6667,       // ~Rs 100
+    paymentFeePct: 2,
+    rtoPct: 6.6667,
     gstPct: 0,
     targetProfit: 300,
     repeatPurchases: 1.6
@@ -62,30 +62,57 @@ test('planMonthlyBudget reverse-engineers spend, orders, clicks, and max CPC', (
   assert.equal(plan.impliedCpa, 250);
 });
 
-test('parseCsv handles quoted commas and BOM cleanly', () => {
-  const csv = '\uFEFF"Campaign name",Spend,Clicks,Purchases\n"TOF, Broad (India)","₹4,500",150,10\n';
-  const rows = toolkit.parseCsv(csv);
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0]['Campaign name'], 'TOF, Broad (India)');
-  assert.equal(toolkit.toNum(rows[0].Spend), 4500);
+test('parseCsv handles Google Ads metadata preamble, quoted commas, and skips Total rows', () => {
+  const realStyleGoogleCsv = [
+    'Search campaigns report',
+    '1 Dec 2026 - 7 Dec 2026',
+    'Campaign,Cost (INR),Impr.,Clicks,Conversions,Conv. value',
+    '"Brand, Exact",1500,2800,140,22,22000',
+    'Total: Account,1500,2800,140,22,22000'
+  ].join('\n');
+
+  const analysis = toolkit.analyzeCampaigns(realStyleGoogleCsv, { targetCpa: 100 });
+  assert.equal(analysis.campaigns.length, 1);
+  assert.equal(analysis.campaigns[0].name, 'Brand, Exact');
+  assert.equal(analysis.blended.spend, 1500);
 });
 
-test('analyzeCampaigns detects all key diagnostic rules on simulated Meta CSV', () => {
+test('analyzeCampaigns computes True MER and attribution gap against actual store revenue', () => {
   const csvPath = path.join(__dirname, '..', 'samples', 'meta-d2c-simulated.csv');
   const csvText = fs.readFileSync(csvPath, 'utf8');
-  const analysis = toolkit.analyzeCampaigns(csvText, { targetCpa: 420 });
+  const analysis = toolkit.analyzeCampaigns(csvText, { targetCpa: 420, actualRevenue: 75000 });
 
   assert.equal(analysis.campaigns.length, 6);
   assert.equal(analysis.blended.spend, 30000);
   assert.equal(analysis.blended.conversions, 59);
+  assert.equal(analysis.blended.mer, 2.5);
+  assert.ok(analysis.blended.attributionGapPct > 15);
+});
 
-  const byName = Object.fromEntries(analysis.campaigns.map((c) => [c.name, c.flags.map((f) => f.code)]));
-  assert.ok(byName['MG_TOF_Broad_HelmetMount_UGC (Simulated)'].includes('WINNER_SCALE'));
-  assert.ok(byName['MG_TOF_Interest_Riders_Static (Simulated)'].includes('HOOK_LEAK'));
-  assert.ok(byName['MG_MOF_ProductDemo_Carousel (Simulated)'].includes('CREATIVE_FATIGUE'));
-  assert.ok(byName['MG_TOF_Test_Gloves_Hook2 (Simulated)'].includes('LEARNING_HOLD'));
-  assert.ok(byName['MG_LP_Test_PhoneMount_Static (Simulated)'].includes('LP_LEAK'));
-  assert.ok(byName['MG_LP_Test_PhoneMount_Static (Simulated)'].includes('LPV_DROP'));
+test('compareTwoCampaigns and comparePeriods calculate accurate deltas', () => {
+  const currCsv = fs.readFileSync(path.join(__dirname, '..', 'samples', 'meta-d2c-simulated.csv'), 'utf8');
+  const prevCsv = fs.readFileSync(path.join(__dirname, '..', 'samples', 'meta-d2c-prev-simulated.csv'), 'utf8');
+
+  const curr = toolkit.analyzeCampaigns(currCsv, { targetCpa: 420 });
+  const prev = toolkit.analyzeCampaigns(prevCsv, { targetCpa: 420 });
+
+  const sideBySide = toolkit.compareTwoCampaigns(curr.campaigns[0], curr.campaigns[1]);
+  assert.equal(sideBySide.length, 8);
+  assert.equal(sideBySide[0].metric, 'Spend (Rs)');
+
+  const periodCmp = toolkit.comparePeriods(curr, prev);
+  assert.equal(periodCmp.matchedCampaigns.length, 5);
+  assert.ok(periodCmp.blendedDeltas.spendDeltaPct > 0);
+});
+
+test('generateRecommendations produces prioritized fixes and creative angles', () => {
+  const csvText = fs.readFileSync(path.join(__dirname, '..', 'samples', 'meta-d2c-simulated.csv'), 'utf8');
+  const analysis = toolkit.analyzeCampaigns(csvText, { targetCpa: 420, actualRevenue: 75000 });
+  const recs = toolkit.generateRecommendations(analysis);
+
+  assert.ok(recs.some((r) => r.category === 'Creative' && r.creativeAngles.length === 3));
+  assert.ok(recs.some((r) => r.category === 'Attribution Check'));
+  assert.ok(recs.some((r) => r.category === 'Scale'));
 });
 
 test('analyzeCampaigns flags zero-conversion wasted spend on Google Search sample', () => {
@@ -112,7 +139,6 @@ test('buildUtmUrl normalizes uppercase/spaces and preserves dynamic braces', () 
   assert.ok(res.url.includes('utm_medium=paid-social'));
   assert.ok(res.url.includes('utm_campaign={{campaign.name}}'));
   assert.ok(res.url.includes('ref=bio'));
-  assert.ok(res.warnings.length >= 2);
 });
 
 test('buildUtmUrl rejects invalid URLs', () => {

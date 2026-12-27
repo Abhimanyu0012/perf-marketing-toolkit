@@ -11,14 +11,14 @@
     if (typeof val === 'number') return Number.isFinite(val) ? val : (fallback || 0);
     if (val === null || val === undefined) return fallback || 0;
     const cleaned = String(val).replace(/[₹$,%\s,]/g, '').trim();
-    if (!cleaned) return fallback || 0;
+    if (!cleaned || cleaned === '--' || cleaned === '—') return fallback || 0;
     const n = Number(cleaned);
     return Number.isFinite(n) ? n : (fallback || 0);
   }
 
   function round(n, decimals) {
     if (!Number.isFinite(n)) return n;
-    const factor = Math.pow(10, decimals || 2);
+    const factor = Math.pow(10, decimals !== undefined ? decimals : 2);
     return Math.round(n * factor) / factor;
   }
 
@@ -93,7 +93,7 @@
   }
 
   /**
-   * Parse RFC-4180-style CSV text into array of objects.
+   * Parse CSV text into objects, skipping Google Ads / Meta banner lines before the header row.
    */
   function parseCsv(csvText) {
     const text = String(csvText || '').replace(/^\uFEFF/, '').trim();
@@ -144,12 +144,24 @@
     }
 
     if (rows.length < 2) return [];
-    const headers = rows[0].map(function (h) {
+
+    // Locate real header row (handles Google Ads 1-2 title/date preamble lines)
+    let headerIdx = 0;
+    for (let r = 0; r < Math.min(rows.length - 1, 5); r++) {
+      const nonEmptyCols = rows[r].filter(Boolean).length;
+      if (nonEmptyCols >= 3) {
+        headerIdx = r;
+        break;
+      }
+    }
+
+    if (rows.length - headerIdx < 2) return [];
+    const headers = rows[headerIdx].map(function (h) {
       return h.trim();
     });
 
     const records = [];
-    for (let r = 1; r < rows.length; r++) {
+    for (let r = headerIdx + 1; r < rows.length; r++) {
       const values = rows[r];
       const obj = {};
       for (let c = 0; c < headers.length; c++) {
@@ -177,15 +189,25 @@
     return undefined;
   }
 
+  function isSummaryRowName(name) {
+    const n = String(name || '').trim().toLowerCase();
+    return n === 'total' || n === 'account total' || n.indexOf('total:') === 0;
+  }
+
   function normalizeRow(row, idx) {
-    const name = pickField(row, ['Campaign name', 'Campaign', 'Ad set name', 'campaign_name', 'name']) || ('Row ' + (idx + 1));
-    const channel = pickField(row, ['Channel', 'Platform', 'Source']) || 'Ad Platform';
-    const spend = Math.max(0, toNum(pickField(row, ['Amount spent (INR)', 'Amount spent', 'Spend', 'Cost', 'spend'])));
+    const name = pickField(row, ['Campaign name', 'Campaign', 'Ad name', 'Ad set name', 'campaign_name', 'name']) || ('Row ' + (idx + 1));
+    const channel = pickField(row, ['Channel', 'Platform', 'Source', 'Campaign type']) || 'Ad Platform';
+    const date = pickField(row, ['Reporting starts', 'Date', 'Day', 'Week', 'Month']) || '';
+    const spend = Math.max(0, toNum(pickField(row, ['Amount spent (INR)', 'Amount spent', 'Spend', 'Cost (INR)', 'Cost', 'spend'])));
     const impressions = Math.max(0, toNum(pickField(row, ['Impressions', 'Impr.', 'impressions'])));
     const clicks = Math.max(0, toNum(pickField(row, ['Link clicks', 'Clicks', 'clicks'])));
     const lpv = Math.max(0, toNum(pickField(row, ['Landing page views', 'LPV', 'lpv'])));
-    const conversions = Math.max(0, toNum(pickField(row, ['Purchases', 'Conversions', 'Results', 'Leads', 'conversions'])));
-    const revenue = Math.max(0, toNum(pickField(row, ['Purchase conversion value', 'Conversion value', 'Conv. value', 'Revenue', 'revenue'])));
+    const conversions = Math.max(0, toNum(pickField(row, ['Purchases', 'Website purchases', 'Conversions', 'Results', 'Leads', 'conversions'])));
+    let revenue = Math.max(0, toNum(pickField(row, ['Purchase conversion value', 'Purchases conversion value', 'Website purchase conversion value', 'Conversion value', 'Conv. value', 'Revenue', 'revenue'])));
+    const rawRoas = Math.max(0, toNum(pickField(row, ['Purchase ROAS', 'Website purchase ROAS', 'ROAS', 'Conv. value / cost'])));
+    if (revenue === 0 && rawRoas > 0 && spend > 0) {
+      revenue = spend * rawRoas;
+    }
     const frequency = Math.max(0, toNum(pickField(row, ['Frequency', 'Freq', 'frequency'])));
     const hoursActive = Math.max(0, toNum(pickField(row, ['Hours active', 'hours_active'])));
 
@@ -200,6 +222,7 @@
     return {
       name: String(name),
       channel: String(channel),
+      date: String(date),
       spend: round(spend, 2),
       impressions: Math.round(impressions),
       clicks: Math.round(clicks),
@@ -293,17 +316,18 @@
   }
 
   /**
-   * Analyze parsed campaign rows or raw CSV text.
+   * Analyze parsed campaign rows or raw CSV text, optionally comparing against actual store revenue for MER.
    */
   function analyzeCampaigns(input, options) {
     const opts = options || {};
     const targetCpa = Math.max(0, toNum(opts.targetCpa, 0));
+    const actualRevenue = Math.max(0, toNum(opts.actualRevenue, 0));
     const rawRows = typeof input === 'string' ? parseCsv(input) : (Array.isArray(input) ? input : []);
 
     const campaigns = rawRows
       .map(normalizeRow)
       .filter(function (c) {
-        return c.spend > 0 || c.impressions > 0 || c.clicks > 0;
+        return !isSummaryRowName(c.name) && (c.spend > 0 || c.impressions > 0 || c.clicks > 0);
       })
       .map(function (c) {
         return Object.assign({}, c, { flags: diagnoseCampaign(c, targetCpa) });
@@ -322,6 +346,11 @@
       { spend: 0, impressions: 0, clicks: 0, lpv: 0, conversions: 0, revenue: 0 }
     );
 
+    const mer = actualRevenue > 0 && totals.spend > 0 ? round(actualRevenue / totals.spend, 2) : null;
+    const attributionGapPct = actualRevenue > 0 && totals.revenue > 0
+      ? round(((totals.revenue - actualRevenue) / actualRevenue) * 100, 1)
+      : null;
+
     const blended = {
       spend: round(totals.spend, 2),
       impressions: totals.impressions,
@@ -329,6 +358,9 @@
       lpv: totals.lpv,
       conversions: round(totals.conversions, 2),
       revenue: round(totals.revenue, 2),
+      actualRevenue: round(actualRevenue, 2),
+      mer: mer,
+      attributionGapPct: attributionGapPct,
       ctr: totals.impressions > 0 ? round((totals.clicks / totals.impressions) * 100, 2) : 0,
       cpc: totals.clicks > 0 ? round(totals.spend / totals.clicks, 2) : 0,
       cpm: totals.impressions > 0 ? round((totals.spend / totals.impressions) * 1000, 2) : 0,
@@ -342,6 +374,186 @@
       campaigns: campaigns,
       blended: blended
     };
+  }
+
+  /**
+   * Compare two campaigns side by side.
+   */
+  function compareTwoCampaigns(a, b) {
+    if (!a || !b) return [];
+    const specs = [
+      { key: 'spend', label: 'Spend (Rs)', higherIsBetter: null },
+      { key: 'ctr', label: 'CTR (%)', higherIsBetter: true },
+      { key: 'cpc', label: 'CPC (Rs)', higherIsBetter: false },
+      { key: 'cpm', label: 'CPM (Rs)', higherIsBetter: false },
+      { key: 'conversions', label: 'Conversions', higherIsBetter: true },
+      { key: 'cvr', label: 'CVR (%)', higherIsBetter: true },
+      { key: 'cpa', label: 'CPA (Rs)', higherIsBetter: false },
+      { key: 'roas', label: 'ROAS (x)', higherIsBetter: true }
+    ];
+
+    return specs.map(function (spec) {
+      const valA = toNum(a[spec.key]);
+      const valB = toNum(b[spec.key]);
+      const diff = round(valA - valB, 2);
+      let leader = 'Tie';
+      if (spec.higherIsBetter !== null && valA !== valB) {
+        if (spec.key === 'cpa' && (valA === 0 || valB === 0)) {
+          leader = valA > 0 ? a.name : b.name;
+        } else if (spec.higherIsBetter) {
+          leader = valA > valB ? a.name : b.name;
+        } else {
+          leader = valA < valB ? a.name : b.name;
+        }
+      }
+      return {
+        metric: spec.label,
+        a: valA,
+        b: valB,
+        diff: diff,
+        leader: leader
+      };
+    });
+  }
+
+  function pctChange(curr, prev) {
+    if (!prev || prev === 0) return null;
+    return round(((curr - prev) / prev) * 100, 1);
+  }
+
+  /**
+   * Compare Current period analysis against Previous period analysis.
+   */
+  function comparePeriods(currentAnalysis, previousAnalysis) {
+    const curr = currentAnalysis.blended;
+    const prev = previousAnalysis.blended;
+
+    const blendedDeltas = {
+      spendDeltaPct: pctChange(curr.spend, prev.spend),
+      conversionsDeltaPct: pctChange(curr.conversions, prev.conversions),
+      cpaDeltaPct: pctChange(curr.cpa, prev.cpa),
+      roasDeltaPct: pctChange(curr.roas, prev.roas),
+      ctrDeltaPct: pctChange(curr.ctr, prev.ctr),
+      cpcDeltaPct: pctChange(curr.cpc, prev.cpc)
+    };
+
+    const prevMap = {};
+    previousAnalysis.campaigns.forEach(function (c) {
+      prevMap[c.name] = c;
+    });
+
+    const matched = [];
+    currentAnalysis.campaigns.forEach(function (c) {
+      const p = prevMap[c.name];
+      if (!p) return;
+      matched.push({
+        name: c.name,
+        spendNow: c.spend,
+        spendPrev: p.spend,
+        cpaNow: c.cpa,
+        cpaPrev: p.cpa,
+        cpaDeltaPct: pctChange(c.cpa, p.cpa),
+        roasNow: c.roas,
+        roasPrev: p.roas,
+        ctrDeltaPct: pctChange(c.ctr, p.ctr)
+      });
+    });
+
+    return {
+      blendedDeltas: blendedDeltas,
+      matchedCampaigns: matched
+    };
+  }
+
+  /**
+   * Deterministic marketing intelligence & creative improvement recommendations
+   * grounded in Meta Ads, Google Ads, and CRO playbooks.
+   */
+  function generateRecommendations(analysis) {
+    const recs = [];
+    const campaigns = analysis.campaigns || [];
+    const b = analysis.blended;
+
+    campaigns.forEach(function (c) {
+      const codes = c.flags.map(function (f) { return f.code; });
+      const isGoogle = c.channel.toLowerCase().indexOf('google') !== -1 || c.name.toLowerCase().indexOf('search') !== -1;
+
+      if (codes.indexOf('WASTED_SPEND') !== -1) {
+        recs.push({
+          priority: 'P0',
+          category: 'Spend Leak',
+          campaign: c.name,
+          issue: 'Rs ' + c.spend + ' spent across ' + c.clicks + ' clicks with 0 conversions.',
+          action: isGoogle
+            ? 'Open the Search Terms report, add non-buyer queries (DIY/free/jobs) as negatives, and pause broad ad groups until intent tightens.'
+            : 'Pause this ad set or inspect landing page tracking; check if objective is set to Traffic instead of Sales/Leads.',
+          creativeAngles: []
+        });
+      }
+
+      if (codes.indexOf('CREATIVE_FATIGUE') !== -1 || codes.indexOf('HOOK_LEAK') !== -1) {
+        recs.push({
+          priority: codes.indexOf('CREATIVE_FATIGUE') !== -1 ? 'P0' : 'P1',
+          category: 'Creative',
+          campaign: c.name,
+          issue: codes.indexOf('CREATIVE_FATIGUE') !== -1
+            ? 'Creative fatigue (Frequency ' + c.frequency + ', CTR ' + c.ctr + '%).'
+            : 'Weak thumbstop/CTR (' + c.ctr + '% across ' + c.impressions + ' impressions).',
+          action: 'Do not swap button colors or minor words. Launch 3 genuinely different concepts in parallel while keeping targeting broad.',
+          creativeAngles: [
+            'Concept 1 (Pain-Point POV): Open the first 3 seconds with the specific friction your buyer hates.',
+            'Concept 2 (Proof / Demo): 15s unpolished UGC demo showing the product solving the problem in real use.',
+            'Concept 3 (Offer / Comparison): Static split-card comparing your price, warranty, and UPI/COD convenience vs generic alternatives.'
+          ]
+        });
+      }
+
+      if (codes.indexOf('LP_LEAK') !== -1 || codes.indexOf('LPV_DROP') !== -1) {
+        recs.push({
+          priority: 'P1',
+          category: 'Landing Page CRO',
+          campaign: c.name,
+          issue: 'Clicks arrive (CTR ' + c.ctr + '%) but drop before converting (CVR ' + c.cvr + '%).',
+          action: 'Test page speed on 4G mobile (<2.5s LCP), match the landing headline to the ad promise, place UPI Intent first at checkout, and show clear return/COD policy above the fold.',
+          creativeAngles: []
+        });
+      }
+
+      if (codes.indexOf('LEARNING_HOLD') !== -1) {
+        recs.push({
+          priority: 'P1',
+          category: 'Bidding & Hold',
+          campaign: c.name,
+          issue: 'Only ' + c.hoursActive + 'h active.',
+          action: 'Hold all budget/audience edits until at least 48h and enough optimization events accumulate.',
+          creativeAngles: []
+        });
+      }
+
+      if (codes.indexOf('WINNER_SCALE') !== -1) {
+        recs.push({
+          priority: 'P2',
+          category: 'Scale',
+          campaign: c.name,
+          issue: 'CPA Rs ' + c.cpa + ' beats target (Rs ' + analysis.targetCpa + ') on ' + c.conversions + ' conversions.',
+          action: 'Increase daily budget by 15-20% every 48-72h (or duplicate into a fresh test) while watching blended MER.',
+          creativeAngles: []
+        });
+      }
+    });
+
+    if (b.mer !== null && b.attributionGapPct !== null && b.attributionGapPct > 15) {
+      recs.push({
+        priority: 'P1',
+        category: 'Attribution Check',
+        campaign: 'Account-Wide',
+        issue: 'Platform attributed revenue (Rs ' + b.revenue + ') is ' + b.attributionGapPct + '% higher than actual store revenue (Rs ' + b.actualRevenue + ').',
+        action: 'Verify Pixel + CAPI deduplication (matching event_id) and anchor scaling decisions on True Blended MER (' + b.mer + 'x) rather than platform ROAS (' + b.roas + 'x).',
+        creativeAngles: []
+      });
+    }
+
+    return recs;
   }
 
   /**
@@ -362,11 +574,13 @@
       });
     });
 
+    const recs = generateRecommendations(analysis);
     const lines = [
       '# Weekly Performance Report — ' + brand + ' (' + period + ')',
       '',
       '**Headline:** Spent Rs ' + b.spend + ' for ' + b.conversions + ' conversions' +
-        (b.revenue > 0 ? ' (Rs ' + b.revenue + ' attributed revenue, ' + b.roas + 'x platform ROAS)' : '') +
+        (b.revenue > 0 ? ' (Rs ' + b.revenue + ' platform revenue, ' + b.roas + 'x platform ROAS)' : '') +
+        (b.mer !== null ? ' | True Store MER: ' + b.mer + 'x (Rs ' + b.actualRevenue + ' actual orders)' : '') +
         (b.cpa > 0 ? ' at Rs ' + b.cpa + ' blended CPA.' : '.'),
       '',
       '## Blended KPIs',
@@ -375,19 +589,34 @@
       '| Spend | Rs ' + b.spend + ' | ' + analysis.campaigns.length + ' active campaigns |',
       '| Conversions | ' + b.conversions + ' | CVR ' + b.cvr + '% (' + b.conversions + '/' + b.clicks + ' clicks) |',
       '| CPA | Rs ' + b.cpa + ' | ' + (analysis.targetCpa > 0 ? 'Target: Rs ' + analysis.targetCpa : 'No target CPA set') + ' |',
-      '| Platform ROAS | ' + b.roas + 'x | Revenue Rs ' + b.revenue + ' |',
-      '| CTR / CPC / CPM | ' + b.ctr + '% / Rs ' + b.cpc + ' / Rs ' + b.cpm + ' | ' + b.clicks + ' clicks / ' + b.impressions + ' impr |',
-      '',
-      '## Wins',
-      wins.length ? wins.join('\n') : '- No campaigns met scale threshold yet; holding steady for cleaner sample size.',
-      '',
-      '## Bottlenecks & Diagnostic Flags',
-      issues.length ? issues.join('\n') : '- No critical spend leaks flagged in this period.',
-      '',
-      '## Caveats & Next Actions',
-      '- Platform ROAS/CPA reflects ad-platform attribution (may include view-through/modeled conversions); cross-check against GA4 & backend orders for true MER.',
-      '- Pause or trim flagged high-spend/zero-conversion ad sets first; test 2-3 new hooks on fatigued creatives.'
+      '| Platform ROAS | ' + b.roas + 'x | Platform Revenue Rs ' + b.revenue + ' |',
+      '| CTR / CPC / CPM | ' + b.ctr + '% / Rs ' + b.cpc + ' / Rs ' + b.cpm + ' | ' + b.clicks + ' clicks / ' + b.impressions + ' impr |'
     ];
+
+    if (b.mer !== null) {
+      lines.push('| True Blended MER | ' + b.mer + 'x | Actual store revenue Rs ' + b.actualRevenue + (b.attributionGapPct !== null ? ' (platform gap ' + b.attributionGapPct + '%)' : '') + ' |');
+    }
+
+    lines.push('', '## Wins');
+    lines.push(wins.length ? wins.join('\n') : '- No campaigns met scale threshold yet; holding steady for cleaner sample size.');
+
+    lines.push('', '## Bottlenecks & Diagnostic Flags');
+    lines.push(issues.length ? issues.join('\n') : '- No critical spend leaks flagged in this period.');
+
+    lines.push('', '## Prioritized Next Actions');
+    if (recs.length) {
+      recs.slice(0, 5).forEach(function (r) {
+        lines.push('- **[' + r.priority + ' · ' + r.category + '] ' + r.campaign + ':** ' + r.action);
+      });
+    } else {
+      lines.push('- Continue monitoring current cohorts until 48h/sample thresholds stabilize.');
+    }
+
+    lines.push(
+      '',
+      '## Attribution Caveats',
+      '- Platform ROAS/CPA includes ad-platform attribution (1-day view / modeled conversions); always cross-check against GA4 and actual store orders (MER).'
+    );
 
     return lines.join('\n');
   }
@@ -452,7 +681,6 @@
       parsed.searchParams.set(key, sanitizeUtmPart(raw));
     });
 
-    // Keep dynamic template braces readable for Meta/Google ad managers
     const finalUrl = parsed.toString()
       .replace(/%7B%7B/g, '{{')
       .replace(/%7D%7D/g, '}}')
@@ -473,6 +701,9 @@
     planMonthlyBudget: planMonthlyBudget,
     parseCsv: parseCsv,
     analyzeCampaigns: analyzeCampaigns,
+    compareTwoCampaigns: compareTwoCampaigns,
+    comparePeriods: comparePeriods,
+    generateRecommendations: generateRecommendations,
     generateWeeklyReport: generateWeeklyReport,
     buildUtmUrl: buildUtmUrl
   };
