@@ -391,10 +391,16 @@
       <div class="workspace-controls">
         <span class="kicker">Client Workspace:</span>
         <select id="clientSelect" aria-label="Select saved client workspace"></select>
-        <input type="text" id="newClientName" placeholder="New client name..." aria-label="New client name">
-        <button type="button" class="btn" id="saveClientBtn">Save Preset</button>
+        <input type="text" id="newClientName" placeholder="Client name..." aria-label="New or existing client name">
+        <button type="button" class="btn" id="saveClientBtn">Save / Update</button>
+        <button type="button" class="btn" id="deleteClientBtn">Delete</button>
+        <button type="button" class="btn" id="exportClientsBtn">Export JSON</button>
+        <label class="btn" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; flex-direction:row;">
+          Import JSON
+          <input type="file" id="importClientsFile" accept=".json,application/json" style="display:none;">
+        </label>
       </div>
-      <span class="note" style="margin:0;">Saved in your browser only (<code>localStorage</code>) — no server account required.</span>
+      <span id="workspaceStatus" class="note" style="margin:0;">Saved in browser only (<code>localStorage</code>) — no server account required.</span>
     </section>
 
     <nav class="tabs" aria-label="Toolkit modules">
@@ -419,8 +425,10 @@
             <label>AOV (Rs)<input type="number" id="econAov" value="1499" min="0"></label>
             <label>COGS (Rs)<input type="number" id="econCogs" value="520" min="0"></label>
             <label>Shipping (Rs)<input type="number" id="econShip" value="90" min="0"></label>
+            <label>Packaging (Rs)<input type="number" id="econPackaging" value="20" min="0"></label>
             <label>Payment Fee (%)<input type="number" id="econPay" value="2" min="0" step="0.1"></label>
-            <label>GST Inclusive (%)<input type="number" id="econGst" value="12" min="0" step="1"></label>
+            <label>Output GST (%)<input type="number" id="econGst" value="12" min="0" step="1"></label>
+            <label>COGS GST (%)<input type="number" id="econCogsGst" value="12" min="0" step="1"></label>
             <label>RTO Model
               <select id="econRtoMode">
                 <option value="cod" selected>COD + Courier Reality</option>
@@ -430,11 +438,18 @@
             <label id="wrapRtoSimple" style="display:none;">RTO / Returns (%)<input type="number" id="econRto" value="8" min="0" step="0.5"></label>
             <label class="cod-field">COD Share (%)<input type="number" id="econCodShare" value="60" min="0" max="100"></label>
             <label class="cod-field">COD RTO Rate (%)<input type="number" id="econCodRto" value="15" min="0" max="95"></label>
+            <label class="cod-field">Prepaid Return (%)<input type="number" id="econPrepaidReturn" value="2" min="0" max="50" step="0.5"></label>
+            <label class="cod-field">COD Fee (Rs/order)<input type="number" id="econCodFee" value="25" min="0"></label>
             <label class="cod-field">Reverse RTO Courier (Rs)<input type="number" id="econRtoShip" value="135" min="0"></label>
             <label>Target Profit / Order (Rs)<input type="number" id="econProfit" value="200" min="0"></label>
             <label>Orders / Customer (LTV)<input type="number" id="econRepeat" value="1.5" min="1" step="0.1"></label>
+            <label style="flex-direction:row; align-items:center; gap:8px; grid-column:1/-1; margin-top:4px; color:var(--text);">
+              <input type="checkbox" id="econItc" style="width:auto;">
+              <span>Claim GST Input Tax Credit (ITC) on COGS, Courier (18%), Packaging &amp; Gateway GST</span>
+            </label>
           </div>
-          <p class="note">Payment fees apply on gross prepaid AOV (+18% GST on gateway fee in COD mode). Placed-order Max CPA is discounted by delivered rate so Ads Manager CPA targets stay honest. LTV uses contribution × repeat orders (not cohort retention).</p>
+          <div id="econValidationAlert" class="note"></div>
+          <p class="note">Payment fees apply on gross prepaid AOV (+18% GST on gateway fee unless ITC is claimed). Placed-order Max CPA is discounted by delivered rate. LTV uses contribution × repeat orders (not cohort retention).</p>
         </div>
 
         <div class="card">
@@ -481,39 +496,61 @@
       <div class="card">
         <h2>Meta / Google Ads CSV Analyzer &amp; Visual Charts</h2>
         <div class="drop-zone" id="csvDropZone">
-          Drag &amp; drop a real Meta Ads Manager or Google Ads CSV export here, or use the buttons below.
+          Drag &amp; drop one or more Meta Ads Manager / Google Ads CSV or TSV exports here, or use the buttons below.
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-primary" id="loadMetaSample">Simulated Meta D2C CSV</button>
-          <button type="button" class="btn" id="loadGoogleSample">Simulated Google Search CSV</button>
-          <label class="btn" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-            Upload Real CSV
-            <input type="file" id="csvFile" accept=".csv,text/csv" style="display:none;">
+          <button type="button" class="btn btn-primary" id="loadMetaSample">Simulated Meta D2C</button>
+          <button type="button" class="btn" id="loadGoogleSample">Simulated Google Search</button>
+          <button type="button" class="btn" id="addGoogleSample">+ Blend Google + Meta</button>
+          <label class="btn" style="display:inline-flex; align-items:center; gap:6px; cursor:pointer; flex-direction:row;">
+            Upload CSV(s)
+            <input type="file" id="csvFile" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values" multiple style="display:none;">
           </label>
           <button type="button" class="btn btn-ok" id="printPdfBtn2">Download PDF Report</button>
         </div>
 
+        <div id="loadedSourcesBar" class="btn-row" style="margin-bottom:8px;"></div>
+        <div id="csvStatusBar" class="note" style="margin-top:0; margin-bottom:10px;"></div>
+
         <div class="form-grid" style="margin-bottom:12px;">
           <label>Account / Brand Label<input type="text" id="csvBrand" value="MotoGear (Simulated)"></label>
           <label>Target CPA (Rs)<input type="number" id="csvTargetCpa" value="420" min="0"></label>
-          <label>Actual Store Revenue (Rs, optional for True MER)<input type="number" id="csvActualRev" value="0" min="0" placeholder="Shopify / Razorpay total"></label>
+          <label>Actual Store Revenue (Rs, optional)<input type="number" id="csvActualRev" value="0" min="0" placeholder="Shopify / Razorpay total"></label>
+          <label>Other Marketing Spend (Rs, optional)<input type="number" id="csvOtherSpend" value="0" min="0" placeholder="Influencers / agency / unuploaded"></label>
           <label>Report Period Label<input type="text" id="csvPeriod" value="Last 7 Days"></label>
         </div>
 
         <details style="margin-bottom:12px;">
-          <summary style="cursor:pointer; font-size:0.82rem; color:var(--muted); font-weight:600;">Configure Diagnostic Thresholds (Account-Specific)</summary>
+          <summary style="cursor:pointer; font-size:0.82rem; color:var(--muted); font-weight:600;">Configure Diagnostic Rules (All 10 Thresholds)</summary>
           <div class="form-grid" style="margin-top:10px;">
             <label>Min CTR (%)<input type="number" id="thrMinCtr" value="0.8" min="0.1" step="0.1"></label>
+            <label>Healthy CTR (%)<input type="number" id="thrHealthyCtr" value="1.2" min="0.1" step="0.1"></label>
+            <label>Fatigue CTR (%)<input type="number" id="thrFatigueCtr" value="1.0" min="0.1" step="0.1"></label>
             <label>Max Frequency<input type="number" id="thrMaxFreq" value="3.0" min="1" step="0.2"></label>
             <label>Min Site CVR (%)<input type="number" id="thrMinCvr" value="1.0" min="0.1" step="0.1"></label>
+            <label>Min LPV Rate (%)<input type="number" id="thrMinLpv" value="65" min="10" max="100" step="5"></label>
             <label>Learning Hold (Hours)<input type="number" id="thrHoldHours" value="48" min="0" step="6"></label>
             <label>Wasted Min Clicks<input type="number" id="thrWastedClicks" value="25" min="5" step="5"></label>
+            <label>Winner Min Conv.<input type="number" id="thrWinnerConv" value="5" min="1" step="1"></label>
+            <label>High CPA Multiplier<input type="number" id="thrHighCpaMult" value="1.35" min="1.05" step="0.05"></label>
           </div>
         </details>
 
         <div class="kpi-grid" id="csvBlended"></div>
 
         <div class="charts-grid" id="chartsGrid"></div>
+
+        <div class="form-grid" style="margin-top:12px;">
+          <label>Filter Campaigns<input type="text" id="csvSearchFilter" placeholder="Search name or channel..."></label>
+          <label>Sort Table By
+            <select id="csvSortBy">
+              <option value="spend_desc">Spend (High → Low)</option>
+              <option value="cpa_asc">CPA (Low → High)</option>
+              <option value="roas_desc">ROAS (High → Low)</option>
+              <option value="ctr_desc">CTR (High → Low)</option>
+            </select>
+          </label>
+        </div>
 
         <div class="table-wrap">
           <table>
@@ -559,7 +596,8 @@
                   <th>Metric</th>
                   <th>Campaign A</th>
                   <th>Campaign B</th>
-                  <th>Delta (A - B)</th>
+                  <th>Diff (A - B)</th>
+                  <th>% Diff</th>
                   <th>Leader</th>
                 </tr>
               </thead>
@@ -708,14 +746,16 @@
       ].join('\n');
 
       var DEFAULT_PROFILES = {
-        'MotoGear D2C (Simulated)': { aov: 1499, cogs: 520, shipping: 90, pay: 2, rto: 8, gst: 12, profit: 200, repeat: 1.5, targetCpa: 420 },
-        'Local Service Lead-Gen (Simulated)': { aov: 2500, cogs: 900, shipping: 0, pay: 0, rto: 0, gst: 18, profit: 600, repeat: 1.3, targetCpa: 350 }
+        'MotoGear D2C (Simulated)': { aov: 1499, cogs: 520, shipping: 90, packaging: 20, pay: 2, rto: 8, rtoMode: 'cod', codShare: 60, codRto: 15, prepaidReturn: 2, codFee: 25, rtoShip: 135, gst: 12, cogsGst: 12, itc: false, profit: 200, repeat: 1.5, targetCpa: 420 },
+        'Local Service Lead-Gen (Simulated)': { aov: 2500, cogs: 900, shipping: 0, packaging: 0, pay: 0, rto: 0, rtoMode: 'simple', codShare: 0, codRto: 0, prepaidReturn: 0, codFee: 0, rtoShip: 0, gst: 18, cogsGst: 18, itc: true, profit: 600, repeat: 1.3, targetCpa: 350 }
       };
 
       var STORAGE_KEY = 'pmt_client_profiles_v1';
-      var currentCsvText = SAMPLE_META_CSV;
+      var loadedSources = [{ id: 'meta-sim', label: 'Meta Ads (Simulated)', csvText: SAMPLE_META_CSV }];
       var prevCsvText = SAMPLE_META_PREV_CSV;
       var lastAnalysis = null;
+      var lastEconResult = null;
+      var lastPeriodComparison = null;
 
       function el(tag, className, text) {
         var node = document.createElement(tag);
@@ -742,14 +782,27 @@
         });
       }
 
-      // Client Workspaces (localStorage)
-      function getProfiles() {
+      function setWorkspaceStatus(msg, tone) {
+        var elStatus = document.getElementById('workspaceStatus');
+        elStatus.textContent = msg;
+        elStatus.className = 'note ' + (tone || '');
+      }
+
+      // Client Workspaces (localStorage with explicit error handling & JSON export/import)
+      function getSavedProfiles() {
         try {
-          var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-          return Object.assign({}, DEFAULT_PROFILES, saved);
+          var raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return {};
+          var parsed = JSON.parse(raw);
+          return parsed && typeof parsed === 'object' ? parsed : {};
         } catch (e) {
-          return Object.assign({}, DEFAULT_PROFILES);
+          setWorkspaceStatus('Could not read browser storage: ' + e.message, 'warn');
+          return {};
         }
+      }
+
+      function getProfiles() {
+        return Object.assign({}, DEFAULT_PROFILES, getSavedProfiles());
       }
 
       function refreshClientDropdown(selectedName) {
@@ -764,6 +817,30 @@
         });
       }
 
+      function readCurrentProfileFromForm() {
+        return {
+          aov: Number(document.getElementById('econAov').value) || 0,
+          cogs: Number(document.getElementById('econCogs').value) || 0,
+          shipping: Number(document.getElementById('econShip').value) || 0,
+          packaging: Number(document.getElementById('econPackaging').value) || 0,
+          pay: Number(document.getElementById('econPay').value) || 0,
+          rto: Number(document.getElementById('econRto').value) || 0,
+          rtoMode: document.getElementById('econRtoMode').value,
+          codShare: Number(document.getElementById('econCodShare').value) || 0,
+          codRto: Number(document.getElementById('econCodRto').value) || 0,
+          prepaidReturn: Number(document.getElementById('econPrepaidReturn').value) || 0,
+          codFee: Number(document.getElementById('econCodFee').value) || 0,
+          rtoShip: Number(document.getElementById('econRtoShip').value) || 0,
+          gst: Number(document.getElementById('econGst').value) || 0,
+          cogsGst: Number(document.getElementById('econCogsGst').value) || 0,
+          itc: Boolean(document.getElementById('econItc').checked),
+          profit: Number(document.getElementById('econProfit').value) || 0,
+          repeat: Number(document.getElementById('econRepeat').value) || 1,
+          targetCpa: Number(document.getElementById('csvTargetCpa').value) || 0,
+          thresholds: getThresholds()
+        };
+      }
+
       function applyProfile(name) {
         var profiles = getProfiles();
         var p = profiles[name];
@@ -771,44 +848,119 @@
         document.getElementById('econAov').value = p.aov;
         document.getElementById('econCogs').value = p.cogs;
         document.getElementById('econShip').value = p.shipping;
+        document.getElementById('econPackaging').value = p.packaging !== undefined ? p.packaging : 0;
         document.getElementById('econPay').value = p.pay;
-        document.getElementById('econRto').value = p.rto;
+        document.getElementById('econRto').value = p.rto !== undefined ? p.rto : 8;
+        document.getElementById('econRtoMode').value = p.rtoMode || 'cod';
+        document.getElementById('econCodShare').value = p.codShare !== undefined ? p.codShare : 60;
+        document.getElementById('econCodRto').value = p.codRto !== undefined ? p.codRto : 15;
+        document.getElementById('econPrepaidReturn').value = p.prepaidReturn !== undefined ? p.prepaidReturn : 2;
+        document.getElementById('econCodFee').value = p.codFee !== undefined ? p.codFee : 25;
+        document.getElementById('econRtoShip').value = p.rtoShip !== undefined ? p.rtoShip : 135;
         document.getElementById('econGst').value = p.gst;
+        document.getElementById('econCogsGst').value = p.cogsGst !== undefined ? p.cogsGst : p.gst;
+        document.getElementById('econItc').checked = Boolean(p.itc);
         document.getElementById('econProfit').value = p.profit;
         document.getElementById('econRepeat').value = p.repeat;
         document.getElementById('csvTargetCpa').value = p.targetCpa;
         document.getElementById('csvBrand').value = name;
+        if (p.thresholds) {
+          document.getElementById('thrMinCtr').value = p.thresholds.minCtrPct || 0.8;
+          document.getElementById('thrHealthyCtr').value = p.thresholds.healthyCtrPct || 1.2;
+          document.getElementById('thrFatigueCtr').value = p.thresholds.fatigueCtrPct || 1.0;
+          document.getElementById('thrMaxFreq').value = p.thresholds.maxFrequency || 3.0;
+          document.getElementById('thrMinCvr').value = p.thresholds.minCvrPct || 1.0;
+          document.getElementById('thrMinLpv').value = p.thresholds.minLpvRatePct || 65;
+          document.getElementById('thrHoldHours').value = p.thresholds.holdHours || 48;
+          document.getElementById('thrWastedClicks').value = p.thresholds.minClicksWasted || 25;
+          document.getElementById('thrWinnerConv').value = p.thresholds.minWinnerConversions || 5;
+          document.getElementById('thrHighCpaMult').value = p.thresholds.highCpaMultiplier || 1.35;
+        }
         updateEcon();
         updateCsvAnalysis();
       }
 
       document.getElementById('clientSelect').addEventListener('change', function (e) {
         applyProfile(e.target.value);
+        setWorkspaceStatus('Loaded workspace "' + e.target.value + '".', '');
       });
 
       document.getElementById('saveClientBtn').addEventListener('click', function () {
-        var name = document.getElementById('newClientName').value.trim();
-        if (!name) return;
-        var profile = {
-          aov: Number(document.getElementById('econAov').value) || 0,
-          cogs: Number(document.getElementById('econCogs').value) || 0,
-          shipping: Number(document.getElementById('econShip').value) || 0,
-          pay: Number(document.getElementById('econPay').value) || 0,
-          rto: Number(document.getElementById('econRto').value) || 0,
-          gst: Number(document.getElementById('econGst').value) || 0,
-          profit: Number(document.getElementById('econProfit').value) || 0,
-          repeat: Number(document.getElementById('econRepeat').value) || 1,
-          targetCpa: Number(document.getElementById('csvTargetCpa').value) || 0
-        };
+        var typed = document.getElementById('newClientName').value.trim();
+        var selected = document.getElementById('clientSelect').value;
+        var name = typed || selected;
+        if (!name) {
+          setWorkspaceStatus('Enter a client name before saving.', 'warn');
+          return;
+        }
         try {
-          var saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-          saved[name] = profile;
+          var saved = getSavedProfiles();
+          saved[name] = readCurrentProfileFromForm();
           localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
           document.getElementById('newClientName').value = '';
           refreshClientDropdown(name);
           document.getElementById('csvBrand').value = name;
           updateCsvAnalysis();
-        } catch (e) {}
+          setWorkspaceStatus('Saved "' + name + '" to browser storage.', 'ok');
+        } catch (e) {
+          setWorkspaceStatus('Failed to save workspace: ' + e.message, 'danger');
+        }
+      });
+
+      document.getElementById('deleteClientBtn').addEventListener('click', function () {
+        var name = document.getElementById('clientSelect').value;
+        if (Object.prototype.hasOwnProperty.call(DEFAULT_PROFILES, name)) {
+          setWorkspaceStatus('Built-in simulated presets cannot be deleted (you can overwrite or save a new name).', 'warn');
+          return;
+        }
+        try {
+          var saved = getSavedProfiles();
+          delete saved[name];
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+          var fallback = Object.keys(DEFAULT_PROFILES)[0];
+          refreshClientDropdown(fallback);
+          applyProfile(fallback);
+          setWorkspaceStatus('Deleted custom client "' + name + '".', 'ok');
+        } catch (e) {
+          setWorkspaceStatus('Delete failed: ' + e.message, 'danger');
+        }
+      });
+
+      document.getElementById('exportClientsBtn').addEventListener('click', function () {
+        var blob = new Blob([JSON.stringify(getSavedProfiles(), null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'agency-client-workspaces.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setWorkspaceStatus('Exported custom client workspaces JSON.', 'ok');
+      });
+
+      document.getElementById('importClientsFile').addEventListener('change', function (e) {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+          try {
+            var imported = JSON.parse(String(ev.target.result || '{}'));
+            if (!imported || typeof imported !== 'object' || Array.isArray(imported)) {
+              throw new Error('JSON must be an object keyed by client name.');
+            }
+            var saved = Object.assign({}, getSavedProfiles(), imported);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+            var first = Object.keys(imported)[0] || Object.keys(DEFAULT_PROFILES)[0];
+            refreshClientDropdown(first);
+            applyProfile(first);
+            setWorkspaceStatus('Imported ' + Object.keys(imported).length + ' workspace(s).', 'ok');
+          } catch (err) {
+            setWorkspaceStatus('Invalid workspace JSON: ' + err.message, 'danger');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
       });
 
       // Tabs
@@ -863,16 +1015,29 @@
           aov: aov,
           cogs: document.getElementById('econCogs').value,
           shipping: document.getElementById('econShip').value,
+          packagingCost: document.getElementById('econPackaging').value,
           paymentFeePct: document.getElementById('econPay').value,
           rtoPct: document.getElementById('econRto').value,
           rtoMode: document.getElementById('econRtoMode').value,
           codSharePct: document.getElementById('econCodShare').value,
           codRtoPct: document.getElementById('econCodRto').value,
+          prepaidReturnPct: document.getElementById('econPrepaidReturn').value,
+          codFee: document.getElementById('econCodFee').value,
           rtoShipping: document.getElementById('econRtoShip').value,
           gstPct: document.getElementById('econGst').value,
+          cogsGstPct: document.getElementById('econCogsGst').value,
+          itcEnabled: document.getElementById('econItc').checked,
           targetProfit: document.getElementById('econProfit').value,
           repeatPurchases: document.getElementById('econRepeat').value
         });
+        lastEconResult = res;
+
+        var valEl = document.getElementById('econValidationAlert');
+        var vMsgs = res.validation.errors.concat(res.validation.warnings);
+        valEl.textContent = vMsgs.length
+          ? vMsgs.join(' | ')
+          : (res.itcCredit > 0 ? ('ITC reclaimed: Rs ' + res.itcCredit + ' per delivered order.') : '');
+        valEl.className = 'note ' + (res.validation.errors.length ? 'danger' : (res.validation.warnings.length ? 'warn' : 'ok'));
 
         renderKpis(document.getElementById('econKpis'), [
           { label: 'Delivered Contribution', value: 'Rs ' + res.contribution, tone: res.contribution > 0 ? 'ok' : 'danger' },
@@ -895,6 +1060,8 @@
           { label: 'Required Ad Budget', value: 'Rs ' + plan.marketingBudget },
           { label: 'Orders Needed', value: String(plan.ordersNeeded) },
           { label: 'Implied CPA', value: 'Rs ' + plan.impliedCpa, tone: plan.isProfitable ? 'ok' : 'danger' },
+          { label: 'Target-CPA Max Budget', value: plan.targetCpaMaxBudget !== null ? 'Rs ' + plan.targetCpaMaxBudget : 'N/A' },
+          { label: 'Required MER (Target)', value: plan.requiredMerForTargetCpa !== null ? plan.requiredMerForTargetCpa + 'x' : 'N/A' },
           { label: 'Projected Net Profit', value: plan.projectedNetProfit !== null ? 'Rs ' + plan.projectedNetProfit : 'N/A', tone: plan.projectedNetProfit > 0 ? 'ok' : 'danger' },
           { label: 'Max CPC Ceiling', value: 'Rs ' + plan.maxCpc }
         ]);
@@ -923,7 +1090,7 @@
         renderSkuTable();
       });
 
-      ['econAov', 'econCogs', 'econShip', 'econPay', 'econRto', 'econRtoMode', 'econCodShare', 'econCodRto', 'econRtoShip', 'econGst', 'econProfit', 'econRepeat', 'planRev', 'planMer', 'planCvr']
+      ['econAov', 'econCogs', 'econShip', 'econPackaging', 'econPay', 'econRto', 'econRtoMode', 'econCodShare', 'econCodRto', 'econPrepaidReturn', 'econCodFee', 'econRtoShip', 'econGst', 'econCogsGst', 'econItc', 'econProfit', 'econRepeat', 'planRev', 'planMer', 'planCvr']
         .forEach(function (id) {
           document.getElementById(id).addEventListener('input', updateEcon);
           document.getElementById(id).addEventListener('change', updateEcon);
@@ -997,48 +1164,58 @@
       function getThresholds() {
         return {
           minCtrPct: Number(document.getElementById('thrMinCtr').value) || 0.8,
+          healthyCtrPct: Number(document.getElementById('thrHealthyCtr').value) || 1.2,
+          fatigueCtrPct: Number(document.getElementById('thrFatigueCtr').value) || 1.0,
           maxFrequency: Number(document.getElementById('thrMaxFreq').value) || 3.0,
           minCvrPct: Number(document.getElementById('thrMinCvr').value) || 1.0,
+          minLpvRatePct: Number(document.getElementById('thrMinLpv').value) || 65,
           holdHours: Number(document.getElementById('thrHoldHours').value) || 48,
-          minClicksWasted: Number(document.getElementById('thrWastedClicks').value) || 25
+          minClicksWasted: Number(document.getElementById('thrWastedClicks').value) || 25,
+          minWinnerConversions: Number(document.getElementById('thrWinnerConv').value) || 5,
+          highCpaMultiplier: Number(document.getElementById('thrHighCpaMult').value) || 1.35
         };
       }
 
-      // Tab 2: CSV Diagnostics
-      function updateCsvAnalysis() {
-        var targetCpa = Number(document.getElementById('csvTargetCpa').value) || 0;
-        var actualRevenue = Number(document.getElementById('csvActualRev').value) || 0;
-        var brand = document.getElementById('csvBrand').value || 'Account Review';
-        var period = document.getElementById('csvPeriod').value || 'Last 7 Days';
-
-        var analysis = T.analyzeCampaigns(currentCsvText, {
-          targetCpa: targetCpa,
-          actualRevenue: actualRevenue,
-          thresholds: getThresholds()
+      function renderLoadedSourcesBar() {
+        var bar = document.getElementById('loadedSourcesBar');
+        bar.textContent = '';
+        loadedSources.forEach(function (src, idx) {
+          var pill = el('span', 'badge badge-info', src.label + ' ');
+          var rm = el('button', 'btn', '×');
+          rm.type = 'button';
+          rm.style.padding = '1px 6px';
+          rm.style.marginLeft = '4px';
+          rm.setAttribute('aria-label', 'Remove ' + src.label);
+          rm.addEventListener('click', function () {
+            loadedSources.splice(idx, 1);
+            updateCsvAnalysis();
+          });
+          pill.appendChild(rm);
+          bar.appendChild(pill);
         });
-        lastAnalysis = analysis;
-        var b = analysis.blended;
+      }
 
-        var kpiItems = [
-          { label: 'Total Spend', value: 'Rs ' + b.spend },
-          { label: 'Conversions', value: String(b.conversions) },
-          { label: 'Blended CPA', value: 'Rs ' + b.cpa, tone: targetCpa > 0 && b.cpa <= targetCpa ? 'ok' : 'warn' },
-          { label: 'Platform ROAS', value: b.roas + 'x' },
-          { label: 'Blended CTR', value: b.ctr + '%' },
-          { label: 'Blended CVR', value: b.cvr + '%' }
-        ];
-        if (b.mer !== null) {
-          kpiItems.push({ label: 'True Store MER', value: b.mer + 'x', tone: b.mer >= 2.5 ? 'ok' : 'warn' });
-        }
-        renderKpis(document.getElementById('csvBlended'), kpiItems);
+      function renderCampaignTable(campaigns) {
+        var q = document.getElementById('csvSearchFilter').value.trim().toLowerCase();
+        var sortBy = document.getElementById('csvSortBy').value;
 
-        renderCharts(analysis);
+        var filtered = campaigns.filter(function (c) {
+          if (!q) return true;
+          return c.name.toLowerCase().indexOf(q) !== -1 || c.channel.toLowerCase().indexOf(q) !== -1;
+        }).slice();
+
+        filtered.sort(function (a, b) {
+          if (sortBy === 'cpa_asc') return (a.cpa || 999999) - (b.cpa || 999999);
+          if (sortBy === 'roas_desc') return b.roas - a.roas;
+          if (sortBy === 'ctr_desc') return b.ctr - a.ctr;
+          return b.spend - a.spend;
+        });
 
         var tbody = document.getElementById('csvTableBody');
         tbody.textContent = '';
-        analysis.campaigns.forEach(function (c) {
+        filtered.forEach(function (c) {
           var tr = document.createElement('tr');
-          tr.appendChild(el('td', '', c.name));
+          tr.appendChild(el('td', '', c.name + (c.channel !== 'Ad Platform' ? (' [' + c.channel + ']') : '')));
           tr.appendChild(el('td', '', 'Rs ' + c.spend));
           tr.appendChild(el('td', '', c.ctr + '%'));
           tr.appendChild(el('td', '', 'Rs ' + c.cpc));
@@ -1055,6 +1232,53 @@
           tr.appendChild(flagTd);
           tbody.appendChild(tr);
         });
+      }
+
+      // Tab 2: CSV Diagnostics (supports multi-platform CSV sources)
+      function updateCsvAnalysis() {
+        renderLoadedSourcesBar();
+        var targetCpa = Number(document.getElementById('csvTargetCpa').value) || 0;
+        var actualRevenue = Number(document.getElementById('csvActualRev').value) || 0;
+        var otherSpend = Number(document.getElementById('csvOtherSpend').value) || 0;
+        var brand = document.getElementById('csvBrand').value || 'Account Review';
+        var period = document.getElementById('csvPeriod').value || 'Last 7 Days';
+
+        var analysis = T.analyzeMultipleSources(loadedSources, {
+          targetCpa: targetCpa,
+          actualRevenue: actualRevenue,
+          otherMarketingSpend: otherSpend,
+          thresholds: getThresholds()
+        });
+        lastAnalysis = analysis;
+        var b = analysis.blended;
+
+        var statusEl = document.getElementById('csvStatusBar');
+        if (!analysis.validation.valid) {
+          statusEl.textContent = 'CSV Error: ' + analysis.validation.errors.join(' | ');
+          statusEl.className = 'note danger';
+        } else if (analysis.validation.warnings.length) {
+          statusEl.textContent = 'Loaded ' + analysis.campaigns.length + ' campaign(s) across ' + loadedSources.length + ' source(s). Notes: ' + analysis.validation.warnings.join(' | ');
+          statusEl.className = 'note warn';
+        } else {
+          statusEl.textContent = 'Loaded ' + analysis.campaigns.length + ' campaign(s) across ' + loadedSources.length + ' source(s).';
+          statusEl.className = 'note ok';
+        }
+
+        var kpiItems = [
+          { label: 'Uploaded Ad Spend', value: 'Rs ' + b.spend },
+          { label: 'Conversions', value: String(b.conversions) },
+          { label: 'Blended CPA', value: 'Rs ' + b.cpa, tone: targetCpa > 0 && b.cpa <= targetCpa ? 'ok' : 'warn' },
+          { label: 'Platform ROAS', value: b.roas + 'x' },
+          { label: 'Blended CTR', value: b.ctr + '%' },
+          { label: 'Blended CVR', value: b.cvr + '%' }
+        ];
+        if (b.mer !== null) {
+          kpiItems.push({ label: b.merLabel, value: b.mer + 'x', tone: b.mer >= 2.5 ? 'ok' : 'warn' });
+        }
+        renderKpis(document.getElementById('csvBlended'), kpiItems);
+
+        renderCharts(analysis);
+        renderCampaignTable(analysis.campaigns);
 
         document.getElementById('reportPreview').textContent = T.generateWeeklyReport(analysis, {
           brand: brand,
@@ -1095,10 +1319,12 @@
         tbody.textContent = '';
         rows.forEach(function (r) {
           var tr = document.createElement('tr');
+          var pctDiff = r.b > 0 ? T.round(((r.a - r.b) / r.b) * 100, 1) + '%' : '—';
           tr.appendChild(el('td', '', r.metric));
           tr.appendChild(el('td', '', String(r.a)));
           tr.appendChild(el('td', '', String(r.b)));
           tr.appendChild(el('td', '', (r.diff > 0 ? '+' : '') + r.diff));
+          tr.appendChild(el('td', '', pctDiff));
           tr.appendChild(el('td', '', r.leader));
           tbody.appendChild(tr);
         });
@@ -1117,8 +1343,9 @@
       function updatePeriodComparison() {
         if (!lastAnalysis) return;
         var targetCpa = Number(document.getElementById('csvTargetCpa').value) || 0;
-        var prevAnalysis = T.analyzeCampaigns(prevCsvText, { targetCpa: targetCpa });
+        var prevAnalysis = T.analyzeCampaigns(prevCsvText, { targetCpa: targetCpa, thresholds: getThresholds() });
         var cmp = T.comparePeriods(lastAnalysis, prevAnalysis);
+        lastPeriodComparison = cmp;
         var d = cmp.blendedDeltas;
 
         var cpaD = fmtDelta(d.cpaDeltaPct, true);
@@ -1199,6 +1426,7 @@
       });
 
       document.getElementById('runAiBtn').addEventListener('click', function () {
+        var btn = document.getElementById('runAiBtn');
         var key = document.getElementById('byokKey').value.trim();
         var model = document.getElementById('byokModel').value.trim() || 'llama-3.3-70b-versatile';
         var out = document.getElementById('aiOutput');
@@ -1206,9 +1434,14 @@
           out.textContent = 'Enter a Groq API key above, or use "Copy Structured AI Prompt" to run without an API key.';
           return;
         }
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var timeoutId = controller ? setTimeout(function () { controller.abort(); }, 20000) : null;
+        btn.disabled = true;
         out.textContent = 'Generating summary via Groq...';
+
         fetch('https://api.groq.com/openai/v1/chat/completions', {
           method: 'POST',
+          signal: controller ? controller.signal : undefined,
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer ' + key
@@ -1219,33 +1452,59 @@
             messages: [{ role: 'user', content: window.__aiPromptText || '' }]
           })
         })
-          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            return r.text().then(function (raw) {
+              var parsed = null;
+              try { parsed = JSON.parse(raw); } catch (e) {}
+              if (!r.ok) {
+                var detail = parsed && parsed.error && parsed.error.message ? parsed.error.message : raw.slice(0, 200);
+                throw new Error('HTTP ' + r.status + ': ' + (detail || r.statusText));
+              }
+              if (!parsed) throw new Error('Non-JSON response from Groq API.');
+              return parsed;
+            });
+          })
           .then(function (data) {
             if (data.choices && data.choices[0] && data.choices[0].message) {
               out.textContent = data.choices[0].message.content;
             } else {
-              out.textContent = 'API error: ' + JSON.stringify(data.error || data);
+              out.textContent = 'Unexpected response shape from Groq API.';
             }
           })
           .catch(function (err) {
-            out.textContent = 'Request failed: ' + err.message;
+            out.textContent = err.name === 'AbortError'
+              ? 'Request timed out after 20s. Please retry or copy the structured prompt.'
+              : ('Groq request failed: ' + err.message);
+          })
+          .finally(function () {
+            if (timeoutId) clearTimeout(timeoutId);
+            btn.disabled = false;
           });
       });
 
-      // Print / PDF Export Layout
+      // Print / PDF Export Layout (Executive Summary + Unit Econ + Charts + Period Deltas + Actions)
       function buildPrintView(analysis, brand, period) {
         var root = document.getElementById('printOnlyReport');
         root.textContent = '';
         var b = analysis.blended;
 
         root.appendChild(el('h1', '', 'Performance Marketing Report — ' + brand));
-        root.appendChild(el('p', '', 'Period: ' + period + ' | Generated locally via Performance Marketing Toolkit'));
-        root.appendChild(el('p', '', 'Blended Spend: Rs ' + b.spend + ' | Conversions: ' + b.conversions + ' | Blended CPA: Rs ' + b.cpa + ' | Platform ROAS: ' + b.roas + 'x' + (b.mer !== null ? ' | True Store MER: ' + b.mer + 'x' : '')));
+        root.appendChild(el('p', '', 'Period: ' + period + ' | Sources: ' + loadedSources.map(function (s) { return s.label; }).join(', ')));
+        root.appendChild(el('p', '', 'Uploaded Ad Spend: Rs ' + b.spend + ' | Conversions: ' + b.conversions + ' | Blended CPA: Rs ' + b.cpa + ' | Platform ROAS: ' + b.roas + 'x' + (b.mer !== null ? ' | ' + b.merLabel + ': ' + b.mer + 'x' : '')));
+
+        if (lastEconResult) {
+          root.appendChild(el('p', '', 'Unit Economics Guardrails (' + lastEconResult.rtoMode.toUpperCase() + ' mode): AOV Rs ' + lastEconResult.aov + ' | Delivered Contribution Rs ' + lastEconResult.contribution + ' | Break-Even ROAS ' + lastEconResult.breakEvenRoas + 'x | Placed Max CPA Rs ' + lastEconResult.breakEvenCpa + ' | Target CPA Rs ' + lastEconResult.targetCpa));
+        }
+
+        if (lastPeriodComparison && lastPeriodComparison.blendedDeltas) {
+          var pd = lastPeriodComparison.blendedDeltas;
+          root.appendChild(el('p', '', 'Period-over-Period Shifts: Spend ' + (pd.spendDeltaPct !== null ? pd.spendDeltaPct + '%' : 'N/A') + ' | Conversions ' + (pd.conversionsDeltaPct !== null ? pd.conversionsDeltaPct + '%' : 'N/A') + ' | CPA ' + (pd.cpaDeltaPct !== null ? pd.cpaDeltaPct + '%' : 'N/A') + ' | ROAS ' + (pd.roasDeltaPct !== null ? pd.roasDeltaPct + '%' : 'N/A')));
+        }
 
         var tbl = document.createElement('table');
         var thead = document.createElement('thead');
         var htr = document.createElement('tr');
-        ['Campaign', 'Spend (Rs)', 'CTR', 'CPC (Rs)', 'Conv.', 'CPA (Rs)', 'ROAS', 'Flags'].forEach(function (h) {
+        ['Campaign', 'Channel', 'Spend (Rs)', 'CTR', 'CPC (Rs)', 'Conv.', 'CPA (Rs)', 'ROAS', 'Flags'].forEach(function (h) {
           htr.appendChild(el('th', '', h));
         });
         thead.appendChild(htr);
@@ -1255,6 +1514,7 @@
         analysis.campaigns.forEach(function (c) {
           var tr = document.createElement('tr');
           tr.appendChild(el('td', '', c.name));
+          tr.appendChild(el('td', '', c.channel));
           tr.appendChild(el('td', '', String(c.spend)));
           tr.appendChild(el('td', '', c.ctr + '%'));
           tr.appendChild(el('td', '', String(c.cpc)));
@@ -1273,27 +1533,52 @@
           ul.appendChild(el('li', '', '[' + r.priority + ' · ' + r.category + '] ' + r.campaign + ' — ' + r.action));
         });
         root.appendChild(ul);
+        root.appendChild(el('p', '', 'Attribution Caveat: Ad-platform ROAS/CPA includes platform attribution windows; validate scaling against actual store revenue (MER) and GA4.'));
       }
 
       document.getElementById('printPdfBtn').addEventListener('click', function () { window.print(); });
       document.getElementById('printPdfBtn2').addEventListener('click', function () { window.print(); });
 
-      // CSV File & Drag-Drop Handlers
-      function handleFileRead(file, target) {
-        if (!file) return;
-        var reader = new FileReader();
-        reader.onload = function (ev) {
-          var text = String(ev.target.result || '');
-          if (target === 'prev') {
-            prevCsvText = text;
+      // Multi-CSV File & Drag-Drop Handlers
+      function handleFilesRead(files, target) {
+        if (!files || !files.length) return;
+        if (target === 'prev') {
+          var prevReader = new FileReader();
+          prevReader.onload = function (ev) {
+            prevCsvText = String(ev.target.result || '');
             updatePeriodComparison();
-          } else {
-            currentCsvText = text;
-            document.getElementById('csvBrand').value = file.name.replace(/\.csv$/i, '');
-            updateCsvAnalysis();
-          }
-        };
-        reader.readAsText(file);
+          };
+          prevReader.onerror = function () {
+            document.getElementById('periodUnmatched').textContent = 'Failed to read previous period CSV file.';
+          };
+          prevReader.readAsText(files[0]);
+          return;
+        }
+
+        var nextSources = [];
+        var remaining = files.length;
+        Array.prototype.forEach.call(files, function (file) {
+          var reader = new FileReader();
+          reader.onload = function (ev) {
+            nextSources.push({
+              id: 'file-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+              label: file.name.replace(/\.(csv|tsv|txt)$/i, ''),
+              csvText: String(ev.target.result || '')
+            });
+            remaining--;
+            if (remaining === 0) {
+              loadedSources = nextSources;
+              document.getElementById('csvBrand').value = nextSources.map(function (s) { return s.label; }).join(' + ');
+              updateCsvAnalysis();
+            }
+          };
+          reader.onerror = function () {
+            remaining--;
+            document.getElementById('csvStatusBar').textContent = 'Error reading file: ' + file.name;
+            document.getElementById('csvStatusBar').className = 'note danger';
+          };
+          reader.readAsText(file);
+        });
       }
 
       var dropZone = document.getElementById('csvDropZone');
@@ -1302,29 +1587,39 @@
       dropZone.addEventListener('drop', function (e) {
         e.preventDefault();
         dropZone.classList.remove('dragover');
-        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-          handleFileRead(e.dataTransfer.files[0], 'current');
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+          handleFilesRead(e.dataTransfer.files, 'current');
         }
       });
 
       document.getElementById('csvFile').addEventListener('change', function (e) {
-        handleFileRead(e.target.files && e.target.files[0], 'current');
+        handleFilesRead(e.target.files, 'current');
+        e.target.value = '';
       });
       document.getElementById('prevCsvFile').addEventListener('change', function (e) {
-        handleFileRead(e.target.files && e.target.files[0], 'prev');
+        handleFilesRead(e.target.files, 'prev');
+        e.target.value = '';
       });
 
       document.getElementById('loadMetaSample').addEventListener('click', function () {
-        currentCsvText = SAMPLE_META_CSV;
+        loadedSources = [{ id: 'meta-sim', label: 'Meta Ads (Simulated)', csvText: SAMPLE_META_CSV }];
         document.getElementById('csvTargetCpa').value = 420;
         document.getElementById('csvBrand').value = 'MotoGear (Simulated Meta D2C)';
         updateCsvAnalysis();
       });
 
       document.getElementById('loadGoogleSample').addEventListener('click', function () {
-        currentCsvText = SAMPLE_GOOGLE_CSV;
+        loadedSources = [{ id: 'google-sim', label: 'Google Ads (Simulated)', csvText: SAMPLE_GOOGLE_CSV }];
         document.getElementById('csvTargetCpa').value = 350;
         document.getElementById('csvBrand').value = 'Local Repair (Simulated Google Search)';
+        updateCsvAnalysis();
+      });
+
+      document.getElementById('addGoogleSample').addEventListener('click', function () {
+        if (!loadedSources.some(function (s) { return s.id === 'google-sim'; })) {
+          loadedSources.push({ id: 'google-sim', label: 'Google Ads (Simulated)', csvText: SAMPLE_GOOGLE_CSV });
+        }
+        document.getElementById('csvBrand').value = 'Multi-Channel Blend (Simulated)';
         updateCsvAnalysis();
       });
 
@@ -1333,8 +1628,15 @@
         updatePeriodComparison();
       });
 
-      ['csvTargetCpa', 'csvActualRev', 'csvBrand', 'csvPeriod', 'thrMinCtr', 'thrMaxFreq', 'thrMinCvr', 'thrHoldHours', 'thrWastedClicks'].forEach(function (id) {
+      ['csvTargetCpa', 'csvActualRev', 'csvOtherSpend', 'csvBrand', 'csvPeriod', 'thrMinCtr', 'thrHealthyCtr', 'thrFatigueCtr', 'thrMaxFreq', 'thrMinCvr', 'thrMinLpv', 'thrHoldHours', 'thrWastedClicks', 'thrWinnerConv', 'thrHighCpaMult'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', updateCsvAnalysis);
+      });
+
+      document.getElementById('csvSearchFilter').addEventListener('input', function () {
+        if (lastAnalysis) renderCampaignTable(lastAnalysis.campaigns);
+      });
+      document.getElementById('csvSortBy').addEventListener('change', function () {
+        if (lastAnalysis) renderCampaignTable(lastAnalysis.campaigns);
       });
 
       document.getElementById('copyReportBtn').addEventListener('click', function () {
