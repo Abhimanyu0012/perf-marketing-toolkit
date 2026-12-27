@@ -420,12 +420,21 @@
             <label>COGS (Rs)<input type="number" id="econCogs" value="520" min="0"></label>
             <label>Shipping (Rs)<input type="number" id="econShip" value="90" min="0"></label>
             <label>Payment Fee (%)<input type="number" id="econPay" value="2" min="0" step="0.1"></label>
-            <label>RTO / Returns (%)<input type="number" id="econRto" value="8" min="0" step="0.5"></label>
             <label>GST Inclusive (%)<input type="number" id="econGst" value="12" min="0" step="1"></label>
+            <label>RTO Model
+              <select id="econRtoMode">
+                <option value="cod" selected>COD + Courier Reality</option>
+                <option value="simple">Simple % on AOV</option>
+              </select>
+            </label>
+            <label id="wrapRtoSimple" style="display:none;">RTO / Returns (%)<input type="number" id="econRto" value="8" min="0" step="0.5"></label>
+            <label class="cod-field">COD Share (%)<input type="number" id="econCodShare" value="60" min="0" max="100"></label>
+            <label class="cod-field">COD RTO Rate (%)<input type="number" id="econCodRto" value="15" min="0" max="95"></label>
+            <label class="cod-field">Reverse RTO Courier (Rs)<input type="number" id="econRtoShip" value="135" min="0"></label>
             <label>Target Profit / Order (Rs)<input type="number" id="econProfit" value="200" min="0"></label>
             <label>Orders / Customer (LTV)<input type="number" id="econRepeat" value="1.5" min="1" step="0.1"></label>
           </div>
-          <p class="note">Models GST, UPI/Card fee, and COD/RTO allowance before setting Target CPA.</p>
+          <p class="note">Payment fees apply on gross prepaid AOV (+18% GST on gateway fee in COD mode). Placed-order Max CPA is discounted by delivered rate so Ads Manager CPA targets stay honest. LTV uses contribution × repeat orders (not cohort retention).</p>
         </div>
 
         <div class="card">
@@ -438,6 +447,31 @@
             <label>Assumed Site CVR (%)<input type="number" id="planCvr" value="2.0" min="0.1" step="0.1"></label>
           </div>
           <div class="kpi-grid" id="planKpis" style="margin-top:10px;"></div>
+          <div id="planProfitAlert" class="note"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Product-Level Profit Intelligence (Multi-SKU Comparison)</h2>
+        <div class="form-grid" style="margin-bottom:10px;">
+          <label>SKU / Product Name<input type="text" id="skuName" placeholder="e.g. Helmet Mount Pro"></label>
+          <label style="justify-content:flex-end;"><button type="button" class="btn btn-primary" id="addSkuBtn">Add Current Econ as SKU</button></label>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Product / SKU</th>
+                <th>AOV</th>
+                <th>Contribution</th>
+                <th>Delivered %</th>
+                <th>Placed Max CPA</th>
+                <th>Break-Even ROAS</th>
+                <th>Target CPA</th>
+              </tr>
+            </thead>
+            <tbody id="skuTableBody"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -465,6 +499,17 @@
           <label>Actual Store Revenue (Rs, optional for True MER)<input type="number" id="csvActualRev" value="0" min="0" placeholder="Shopify / Razorpay total"></label>
           <label>Report Period Label<input type="text" id="csvPeriod" value="Last 7 Days"></label>
         </div>
+
+        <details style="margin-bottom:12px;">
+          <summary style="cursor:pointer; font-size:0.82rem; color:var(--muted); font-weight:600;">Configure Diagnostic Thresholds (Account-Specific)</summary>
+          <div class="form-grid" style="margin-top:10px;">
+            <label>Min CTR (%)<input type="number" id="thrMinCtr" value="0.8" min="0.1" step="0.1"></label>
+            <label>Max Frequency<input type="number" id="thrMaxFreq" value="3.0" min="1" step="0.2"></label>
+            <label>Min Site CVR (%)<input type="number" id="thrMinCvr" value="1.0" min="0.1" step="0.1"></label>
+            <label>Learning Hold (Hours)<input type="number" id="thrHoldHours" value="48" min="0" step="6"></label>
+            <label>Wasted Min Clicks<input type="number" id="thrWastedClicks" value="25" min="5" step="5"></label>
+          </div>
+        </details>
 
         <div class="kpi-grid" id="csvBlended"></div>
 
@@ -547,6 +592,7 @@
               <tbody id="periodBody"></tbody>
             </table>
           </div>
+          <div id="periodUnmatched" class="note"></div>
         </div>
       </div>
     </section>
@@ -775,8 +821,43 @@
         });
       });
 
-      // Tab 1: Unit Economics
+      // Tab 1: Unit Economics + COD Reality + Budget-Profit Link + SKU Matrix
+      var skuList = [
+        { name: 'Helmet Mount Kit (Simulated)', aov: 1499, cogs: 520, shipping: 90, pay: 2, gst: 12, rtoMode: 'cod', codShare: 60, codRto: 15, rtoShip: 135, profit: 200 },
+        { name: 'Armored Riding Gloves (Simulated)', aov: 1999, cogs: 780, shipping: 110, pay: 2, gst: 12, rtoMode: 'cod', codShare: 55, codRto: 12, rtoShip: 150, profit: 250 }
+      ];
+
+      function renderSkuTable() {
+        var tbody = document.getElementById('skuTableBody');
+        tbody.textContent = '';
+        skuList.forEach(function (s) {
+          var res = T.calculateUnitEconomics({
+            aov: s.aov, cogs: s.cogs, shipping: s.shipping, paymentFeePct: s.pay,
+            gstPct: s.gst, rtoMode: s.rtoMode, codSharePct: s.codShare, codRtoPct: s.codRto,
+            rtoShipping: s.rtoShip, targetProfit: s.profit
+          });
+          var tr = document.createElement('tr');
+          tr.appendChild(el('td', '', s.name));
+          tr.appendChild(el('td', '', 'Rs ' + res.aov));
+          tr.appendChild(el('td', '', 'Rs ' + res.contribution + ' (' + res.contributionMarginPct + '%)'));
+          tr.appendChild(el('td', '', res.deliveredRatePct + '%'));
+          tr.appendChild(el('td', '', 'Rs ' + res.breakEvenCpa));
+          tr.appendChild(el('td', '', Number.isFinite(res.breakEvenRoas) ? res.breakEvenRoas + 'x' : 'N/A'));
+          tr.appendChild(el('td', '', 'Rs ' + res.targetCpa));
+          tbody.appendChild(tr);
+        });
+      }
+
+      function toggleRtoInputs() {
+        var mode = document.getElementById('econRtoMode').value;
+        document.getElementById('wrapRtoSimple').style.display = mode === 'simple' ? 'flex' : 'none';
+        document.querySelectorAll('.cod-field').forEach(function (node) {
+          node.style.display = mode === 'cod' ? 'flex' : 'none';
+        });
+      }
+
       function updateEcon() {
+        toggleRtoInputs();
         var aov = document.getElementById('econAov').value;
         var res = T.calculateUnitEconomics({
           aov: aov,
@@ -784,17 +865,21 @@
           shipping: document.getElementById('econShip').value,
           paymentFeePct: document.getElementById('econPay').value,
           rtoPct: document.getElementById('econRto').value,
+          rtoMode: document.getElementById('econRtoMode').value,
+          codSharePct: document.getElementById('econCodShare').value,
+          codRtoPct: document.getElementById('econCodRto').value,
+          rtoShipping: document.getElementById('econRtoShip').value,
           gstPct: document.getElementById('econGst').value,
           targetProfit: document.getElementById('econProfit').value,
           repeatPurchases: document.getElementById('econRepeat').value
         });
 
         renderKpis(document.getElementById('econKpis'), [
-          { label: 'Contribution / Order', value: 'Rs ' + res.contribution, tone: res.contribution > 0 ? 'ok' : 'danger' },
-          { label: 'Contribution Margin', value: res.contributionMarginPct + '%' },
+          { label: 'Delivered Contribution', value: 'Rs ' + res.contribution, tone: res.contribution > 0 ? 'ok' : 'danger' },
+          { label: 'Delivered Rate', value: res.deliveredRatePct + '%' },
           { label: 'Break-Even ROAS', value: Number.isFinite(res.breakEvenRoas) ? res.breakEvenRoas + 'x' : 'N/A' },
-          { label: 'Max (Break-Even) CPA', value: 'Rs ' + res.breakEvenCpa },
-          { label: 'Target CPA', value: 'Rs ' + res.targetCpa, tone: res.targetCpa > 0 ? 'ok' : 'warn' },
+          { label: 'Placed Max CPA', value: 'Rs ' + res.breakEvenCpa },
+          { label: 'Placed Target CPA', value: 'Rs ' + res.targetCpa, tone: res.targetCpa > 0 ? 'ok' : 'warn' },
           { label: 'LTV : Target CAC', value: res.ltvToCac !== null ? res.ltvToCac + 'x' : 'N/A', tone: res.ltvToCac >= 3 ? 'ok' : 'warn' }
         ]);
 
@@ -802,20 +887,46 @@
           targetRevenue: document.getElementById('planRev').value,
           targetMer: document.getElementById('planMer').value,
           aov: aov,
-          assumedCvrPct: document.getElementById('planCvr').value
+          assumedCvrPct: document.getElementById('planCvr').value,
+          unitEconomics: res
         });
 
         renderKpis(document.getElementById('planKpis'), [
           { label: 'Required Ad Budget', value: 'Rs ' + plan.marketingBudget },
           { label: 'Orders Needed', value: String(plan.ordersNeeded) },
-          { label: 'Clicks Needed', value: String(plan.clicksNeeded) },
+          { label: 'Implied CPA', value: 'Rs ' + plan.impliedCpa, tone: plan.isProfitable ? 'ok' : 'danger' },
+          { label: 'Projected Net Profit', value: plan.projectedNetProfit !== null ? 'Rs ' + plan.projectedNetProfit : 'N/A', tone: plan.projectedNetProfit > 0 ? 'ok' : 'danger' },
           { label: 'Max CPC Ceiling', value: 'Rs ' + plan.maxCpc }
         ]);
+
+        var alertEl = document.getElementById('planProfitAlert');
+        alertEl.textContent = plan.profitabilityNote || ('Profitable plan: Implied CPA (Rs ' + plan.impliedCpa + ') stays within Target CPA (Rs ' + res.targetCpa + ').');
+        alertEl.className = 'note ' + (plan.isProfitable === false ? 'danger' : (plan.meetsTargetCpa === false ? 'warn' : 'ok'));
       }
 
-      ['econAov', 'econCogs', 'econShip', 'econPay', 'econRto', 'econGst', 'econProfit', 'econRepeat', 'planRev', 'planMer', 'planCvr']
+      document.getElementById('addSkuBtn').addEventListener('click', function () {
+        var name = document.getElementById('skuName').value.trim() || ('SKU #' + (skuList.length + 1));
+        skuList.push({
+          name: name,
+          aov: Number(document.getElementById('econAov').value) || 0,
+          cogs: Number(document.getElementById('econCogs').value) || 0,
+          shipping: Number(document.getElementById('econShip').value) || 0,
+          pay: Number(document.getElementById('econPay').value) || 0,
+          gst: Number(document.getElementById('econGst').value) || 0,
+          rtoMode: document.getElementById('econRtoMode').value,
+          codShare: Number(document.getElementById('econCodShare').value) || 0,
+          codRto: Number(document.getElementById('econCodRto').value) || 0,
+          rtoShip: Number(document.getElementById('econRtoShip').value) || 0,
+          profit: Number(document.getElementById('econProfit').value) || 0
+        });
+        document.getElementById('skuName').value = '';
+        renderSkuTable();
+      });
+
+      ['econAov', 'econCogs', 'econShip', 'econPay', 'econRto', 'econRtoMode', 'econCodShare', 'econCodRto', 'econRtoShip', 'econGst', 'econProfit', 'econRepeat', 'planRev', 'planMer', 'planCvr']
         .forEach(function (id) {
           document.getElementById(id).addEventListener('input', updateEcon);
+          document.getElementById(id).addEventListener('change', updateEcon);
         });
 
       document.getElementById('presetD2c').addEventListener('click', function () {
@@ -883,6 +994,16 @@
         grid.appendChild(buildBarChart('Platform ROAS (x)', analysis.campaigns, 'roas', 'x', '', '#22c55e'));
       }
 
+      function getThresholds() {
+        return {
+          minCtrPct: Number(document.getElementById('thrMinCtr').value) || 0.8,
+          maxFrequency: Number(document.getElementById('thrMaxFreq').value) || 3.0,
+          minCvrPct: Number(document.getElementById('thrMinCvr').value) || 1.0,
+          holdHours: Number(document.getElementById('thrHoldHours').value) || 48,
+          minClicksWasted: Number(document.getElementById('thrWastedClicks').value) || 25
+        };
+      }
+
       // Tab 2: CSV Diagnostics
       function updateCsvAnalysis() {
         var targetCpa = Number(document.getElementById('csvTargetCpa').value) || 0;
@@ -890,7 +1011,11 @@
         var brand = document.getElementById('csvBrand').value || 'Account Review';
         var period = document.getElementById('csvPeriod').value || 'Last 7 Days';
 
-        var analysis = T.analyzeCampaigns(currentCsvText, { targetCpa: targetCpa, actualRevenue: actualRevenue });
+        var analysis = T.analyzeCampaigns(currentCsvText, {
+          targetCpa: targetCpa,
+          actualRevenue: actualRevenue,
+          thresholds: getThresholds()
+        });
         lastAnalysis = analysis;
         var b = analysis.blended;
 
@@ -1020,6 +1145,13 @@
           tr.appendChild(el('td', '', m.roasNow + 'x vs ' + m.roasPrev + 'x'));
           tbody.appendChild(tr);
         });
+
+        var notes = [];
+        if (cmp.newCampaigns.length) notes.push('New in current period: ' + cmp.newCampaigns.join(', '));
+        if (cmp.pausedOrRemoved.length) notes.push('Paused/renamed from previous period: ' + cmp.pausedOrRemoved.join(', '));
+        document.getElementById('periodUnmatched').textContent = notes.length
+          ? notes.join(' | ')
+          : 'All campaigns matched across both periods (by Campaign ID or name).';
       }
 
       // Tab 4: Marketing Intelligence
@@ -1201,7 +1333,7 @@
         updatePeriodComparison();
       });
 
-      ['csvTargetCpa', 'csvActualRev', 'csvBrand', 'csvPeriod'].forEach(function (id) {
+      ['csvTargetCpa', 'csvActualRev', 'csvBrand', 'csvPeriod', 'thrMinCtr', 'thrMaxFreq', 'thrMinCvr', 'thrHoldHours', 'thrWastedClicks'].forEach(function (id) {
         document.getElementById(id).addEventListener('input', updateCsvAnalysis);
       });
 
@@ -1270,6 +1402,7 @@
       });
 
       refreshClientDropdown('MotoGear D2C (Simulated)');
+      renderSkuTable();
       updateEcon();
       updateCsvAnalysis();
       updateUtm();

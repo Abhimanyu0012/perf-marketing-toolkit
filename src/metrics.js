@@ -7,6 +7,19 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  var DEFAULT_THRESHOLDS = {
+    minCtrPct: 0.8,
+    healthyCtrPct: 1.2,
+    fatigueCtrPct: 1.0,
+    maxFrequency: 3.0,
+    minCvrPct: 1.0,
+    minLpvRatePct: 65,
+    holdHours: 48,
+    minClicksWasted: 25,
+    minWinnerConversions: 5,
+    highCpaMultiplier: 1.35
+  };
+
   function toNum(val, fallback) {
     if (typeof val === 'number') return Number.isFinite(val) ? val : (fallback || 0);
     if (val === null || val === undefined) return fallback || 0;
@@ -23,20 +36,71 @@
   }
 
   /**
-   * Calculate Indian D2C / e-commerce unit economics and break-even thresholds.
+   * Calculate Indian D2C / e-commerce unit economics.
+   * Supports simple percentage RTO allowance (default) or COD/courier-based delivered-order math (`rtoMode: 'cod'`).
    */
   function calculateUnitEconomics(input) {
     const aov = Math.max(0, toNum(input.aov));
     const cogs = Math.max(0, toNum(input.cogs));
     const shipping = Math.max(0, toNum(input.shipping));
     const paymentFeePct = Math.max(0, toNum(input.paymentFeePct, 2));
-    const rtoPct = Math.max(0, toNum(input.rtoPct, 8));
+    const rtoPct = Math.max(0, Math.min(95, toNum(input.rtoPct, 8)));
     const gstPct = Math.max(0, toNum(input.gstPct, 0));
     const targetProfit = Math.max(0, toNum(input.targetProfit, 0));
     const repeatPurchases = Math.max(1, toNum(input.repeatPurchases, 1));
+    const rtoMode = input.rtoMode === 'cod' ? 'cod' : 'simple';
 
     const netRevenue = gstPct > 0 ? aov / (1 + gstPct / 100) : aov;
     const gstAmount = aov - netRevenue;
+
+    if (rtoMode === 'cod') {
+      const codSharePct = Math.max(0, Math.min(100, toNum(input.codSharePct, 60)));
+      const codRtoPct = Math.max(0, Math.min(95, toNum(input.codRtoPct, 15)));
+      const rtoShipping = Math.max(0, toNum(input.rtoShipping, round(shipping * 1.5, 2)));
+      const gatewayGstPct = Math.max(0, toNum(input.gatewayGstPct, 18));
+
+      const effectiveRtoPct = (codSharePct / 100) * (codRtoPct / 100) * 100;
+      const deliveredRate = Math.max(0.05, 1 - effectiveRtoPct / 100);
+      const prepaidShare = 1 - codSharePct / 100;
+      // Razorpay/Cashfree charge gateway fee + 18% GST on gross AOV for prepaid orders
+      const paymentFee = aov * (paymentFeePct / 100) * (1 + gatewayGstPct / 100) * prepaidShare;
+      const rtoOrdersPerDelivered = (1 / deliveredRate) - 1;
+      const wastedCourierPerDelivered = rtoOrdersPerDelivered * (shipping + rtoShipping);
+      const variableCost = cogs + shipping + paymentFee + wastedCourierPerDelivered;
+      const contribution = netRevenue - variableCost;
+      const contributionMarginPct = netRevenue > 0 ? (contribution / netRevenue) * 100 : 0;
+
+      // Placed-order CPA must be discounted by deliveredRate because Ads Manager counts placed orders
+      const placedBreakEvenCpa = contribution > 0 ? contribution * deliveredRate : 0;
+      const placedTargetCpa = contribution > targetProfit ? (contribution - targetProfit) * deliveredRate : 0;
+      const breakEvenRoas = placedBreakEvenCpa > 0 ? aov / placedBreakEvenCpa : Infinity;
+      const targetRoas = placedTargetCpa > 0 ? aov / placedTargetCpa : Infinity;
+      const ltv = contribution > 0 ? contribution * repeatPurchases : 0;
+      const ltvToCac = placedTargetCpa > 0 && ltv > 0 ? ltv / (placedTargetCpa / deliveredRate) : null;
+
+      return {
+        rtoMode: 'cod',
+        aov: round(aov, 2),
+        netRevenue: round(netRevenue, 2),
+        gstAmount: round(gstAmount, 2),
+        effectiveRtoPct: round(effectiveRtoPct, 2),
+        deliveredRatePct: round(deliveredRate * 100, 1),
+        paymentFee: round(paymentFee, 2),
+        rtoAllowance: round(wastedCourierPerDelivered, 2),
+        variableCost: round(variableCost, 2),
+        contribution: round(contribution, 2),
+        contributionMarginPct: round(contributionMarginPct, 1),
+        breakEvenRoas: Number.isFinite(breakEvenRoas) ? round(breakEvenRoas, 2) : Infinity,
+        breakEvenCpa: round(placedBreakEvenCpa, 2),
+        deliveredBreakEvenCpa: round(Math.max(0, contribution), 2),
+        targetCpa: round(placedTargetCpa, 2),
+        targetRoas: Number.isFinite(targetRoas) ? round(targetRoas, 2) : Infinity,
+        ltv: round(ltv, 2),
+        ltvToCac: ltvToCac !== null ? round(ltvToCac, 2) : null
+      };
+    }
+
+    // Standard simple allowance mode
     const paymentFee = aov * (paymentFeePct / 100);
     const rtoAllowance = aov * (rtoPct / 100);
     const variableCost = cogs + shipping + paymentFee + rtoAllowance;
@@ -51,9 +115,12 @@
     const ltvToCac = targetCpa > 0 && ltv > 0 ? ltv / targetCpa : null;
 
     return {
+      rtoMode: 'simple',
       aov: round(aov, 2),
       netRevenue: round(netRevenue, 2),
       gstAmount: round(gstAmount, 2),
+      effectiveRtoPct: round(rtoPct, 2),
+      deliveredRatePct: round(100 - rtoPct, 1),
       paymentFee: round(paymentFee, 2),
       rtoAllowance: round(rtoAllowance, 2),
       variableCost: round(variableCost, 2),
@@ -61,6 +128,7 @@
       contributionMarginPct: round(contributionMarginPct, 1),
       breakEvenRoas: Number.isFinite(breakEvenRoas) ? round(breakEvenRoas, 2) : Infinity,
       breakEvenCpa: round(breakEvenCpa, 2),
+      deliveredBreakEvenCpa: round(breakEvenCpa, 2),
       targetCpa: round(targetCpa, 2),
       targetRoas: Number.isFinite(targetRoas) ? round(targetRoas, 2) : Infinity,
       ltv: round(ltv, 2),
@@ -69,7 +137,7 @@
   }
 
   /**
-   * Reverse-engineer monthly ad budget, orders, and click volume from revenue + MER goals.
+   * Reverse-engineer monthly ad budget, orders, clicks, and cross-check against product profitability.
    */
   function planMonthlyBudget(input) {
     const targetRevenue = Math.max(0, toNum(input.targetRevenue));
@@ -83,22 +151,68 @@
     const maxCpc = clicksNeeded > 0 ? marketingBudget / clicksNeeded : 0;
     const impliedCpa = ordersNeeded > 0 ? marketingBudget / ordersNeeded : 0;
 
+    const econ = input.unitEconomics || null;
+    const breakEvenCpa = econ ? econ.breakEvenCpa : (input.breakEvenCpa !== undefined ? toNum(input.breakEvenCpa) : null);
+    const targetCpa = econ ? econ.targetCpa : (input.targetCpa !== undefined ? toNum(input.targetCpa) : null);
+    const contribution = econ ? econ.contribution : null;
+    const deliveredRate = econ && econ.deliveredRatePct ? (econ.deliveredRatePct / 100) : 1;
+
+    let isProfitable = null;
+    let meetsTargetCpa = null;
+    let projectedNetProfit = null;
+    let profitabilityNote = '';
+
+    if (breakEvenCpa !== null) {
+      isProfitable = breakEvenCpa > 0 && impliedCpa <= breakEvenCpa;
+      if (!isProfitable) {
+        profitabilityNote = 'Loss warning: Implied CPA (Rs ' + round(impliedCpa, 2) + ') exceeds Break-Even CPA (Rs ' + breakEvenCpa + '). Raise Target MER or improve margin.';
+      }
+    }
+    if (targetCpa !== null) {
+      meetsTargetCpa = targetCpa > 0 && impliedCpa <= targetCpa;
+      if (isProfitable && !meetsTargetCpa) {
+        profitabilityNote = 'Break-even only: Implied CPA (Rs ' + round(impliedCpa, 2) + ') is above Target CPA (Rs ' + targetCpa + ').';
+      }
+    }
+    if (contribution !== null) {
+      const deliveredOrders = ordersNeeded * deliveredRate;
+      projectedNetProfit = round((deliveredOrders * contribution) - marketingBudget, 0);
+    }
+
     return {
       marketingBudget: round(marketingBudget, 0),
       ordersNeeded: ordersNeeded,
       clicksNeeded: clicksNeeded,
       maxCpc: round(maxCpc, 2),
-      impliedCpa: round(impliedCpa, 2)
+      impliedCpa: round(impliedCpa, 2),
+      isProfitable: isProfitable,
+      meetsTargetCpa: meetsTargetCpa,
+      projectedNetProfit: projectedNetProfit,
+      profitabilityNote: profitabilityNote
     };
   }
 
+  function detectDelimiter(text) {
+    const sampleLines = text.split(/\r?\n/).slice(0, 6).join('\n');
+    const counts = {
+      ',': (sampleLines.match(/,/g) || []).length,
+      '\t': (sampleLines.match(/\t/g) || []).length,
+      ';': (sampleLines.match(/;/g) || []).length
+    };
+    let best = ',';
+    if (counts['\t'] > counts[best]) best = '\t';
+    if (counts[';'] > counts[best]) best = ';';
+    return best;
+  }
+
   /**
-   * Parse CSV text into objects, skipping Google Ads / Meta banner lines before the header row.
+   * Parse CSV/TSV/semicolon text into objects, skipping Google Ads / Meta banner lines before the header row.
    */
   function parseCsv(csvText) {
     const text = String(csvText || '').replace(/^\uFEFF/, '').trim();
     if (!text) return [];
 
+    const delimiter = detectDelimiter(text);
     const rows = [];
     let row = [];
     let field = '';
@@ -119,7 +233,7 @@
         }
       } else if (ch === '"') {
         inQuotes = true;
-      } else if (ch === ',') {
+      } else if (ch === delimiter) {
         row.push(field.trim());
         field = '';
       } else if (ch === '\r' && next === '\n') {
@@ -145,7 +259,6 @@
 
     if (rows.length < 2) return [];
 
-    // Locate real header row (handles Google Ads 1-2 title/date preamble lines)
     let headerIdx = 0;
     for (let r = 0; r < Math.min(rows.length - 1, 5); r++) {
       const nonEmptyCols = rows[r].filter(Boolean).length;
@@ -195,6 +308,7 @@
   }
 
   function normalizeRow(row, idx) {
+    const campaignId = pickField(row, ['Campaign ID', 'campaign_id', 'Ad set ID', 'Id']) || '';
     const name = pickField(row, ['Campaign name', 'Campaign', 'Ad name', 'Ad set name', 'campaign_name', 'name']) || ('Row ' + (idx + 1));
     const channel = pickField(row, ['Channel', 'Platform', 'Source', 'Campaign type']) || 'Ad Platform';
     const date = pickField(row, ['Reporting starts', 'Date', 'Day', 'Week', 'Month']) || '';
@@ -220,6 +334,7 @@
     const lpvRate = clicks > 0 && lpv > 0 ? (lpv / clicks) * 100 : null;
 
     return {
+      campaignId: String(campaignId).trim(),
       name: String(name),
       channel: String(channel),
       date: String(date),
@@ -241,18 +356,19 @@
     };
   }
 
-  function diagnoseCampaign(c, targetCpa) {
+  function diagnoseCampaign(c, targetCpa, thresholds) {
+    const t = Object.assign({}, DEFAULT_THRESHOLDS, thresholds || {});
     const flags = [];
 
-    if (c.hoursActive > 0 && c.hoursActive < 48) {
+    if (c.hoursActive > 0 && c.hoursActive < t.holdHours) {
       flags.push({
         code: 'LEARNING_HOLD',
         severity: 'info',
-        message: 'Active < 48h (' + c.hoursActive + 'h). Hold edits to avoid resetting learning.'
+        message: 'Active < ' + t.holdHours + 'h (' + c.hoursActive + 'h). Hold edits to avoid resetting learning.'
       });
     }
 
-    if (c.spend > 0 && c.conversions === 0 && c.clicks >= 25) {
+    if (c.spend > 0 && c.conversions === 0 && c.clicks >= t.minClicksWasted) {
       flags.push({
         code: 'WASTED_SPEND',
         severity: 'high',
@@ -260,47 +376,47 @@
       });
     }
 
-    if (c.frequency >= 3.0 && c.ctr < 1.0 && c.impressions >= 1000) {
+    if (c.frequency >= t.maxFrequency && c.ctr < t.fatigueCtrPct && c.impressions >= 1000) {
       flags.push({
         code: 'CREATIVE_FATIGUE',
         severity: 'high',
-        message: 'Frequency ' + c.frequency + ' with CTR ' + c.ctr + '%. Rotate fresh creative hooks.'
+        message: 'Frequency ' + c.frequency + ' (>=' + t.maxFrequency + ') with CTR ' + c.ctr + '% (<' + t.fatigueCtrPct + '%). Rotate fresh creative hooks.'
       });
-    } else if (c.impressions >= 1000 && c.ctr < 0.8) {
+    } else if (c.impressions >= 1000 && c.ctr < t.minCtrPct) {
       flags.push({
         code: 'HOOK_LEAK',
         severity: 'medium',
-        message: 'CTR ' + c.ctr + '% (' + c.clicks + '/' + c.impressions + '). Opening hook or offer visual needs testing.'
+        message: 'CTR ' + c.ctr + '% (<' + t.minCtrPct + '% across ' + c.impressions + ' impr). Opening hook or offer visual needs testing.'
       });
     }
 
-    if (c.lpvRate !== null && c.lpvRate < 65 && c.clicks >= 25) {
+    if (c.lpvRate !== null && c.lpvRate < t.minLpvRatePct && c.clicks >= 25) {
       flags.push({
         code: 'LPV_DROP',
         severity: 'medium',
-        message: 'LPV rate ' + c.lpvRate + '% (' + c.lpv + '/' + c.clicks + ' clicks). Check page speed on 4G and pixel load.'
+        message: 'LPV rate ' + c.lpvRate + '% (<' + t.minLpvRatePct + '%). Check page speed on 4G and pixel load.'
       });
     }
 
-    if (c.ctr >= 1.2 && c.clicks >= 30 && c.cvr < 1.0) {
+    if (c.ctr >= t.healthyCtrPct && c.clicks >= 30 && c.cvr < t.minCvrPct) {
       flags.push({
         code: 'LP_LEAK',
         severity: 'medium',
-        message: 'Healthy CTR (' + c.ctr + '%) but CVR is ' + c.cvr + '% (' + c.conversions + '/' + c.clicks + '). Check landing page trust, price, and UPI/COD flow.'
+        message: 'Healthy CTR (' + c.ctr + '%) but CVR is ' + c.cvr + '% (<' + t.minCvrPct + '%). Check landing page trust, price, and UPI/COD flow.'
       });
     }
 
-    if (targetCpa > 0 && c.conversions >= 5 && c.cpa > 0 && c.cpa <= targetCpa) {
+    if (targetCpa > 0 && c.conversions >= t.minWinnerConversions && c.cpa > 0 && c.cpa <= targetCpa) {
       flags.push({
         code: 'WINNER_SCALE',
         severity: 'win',
         message: 'CPA Rs ' + c.cpa + ' is within target (Rs ' + targetCpa + ') on ' + c.conversions + ' conversions. Eligible for 15-20% budget step-up.'
       });
-    } else if (targetCpa > 0 && c.conversions > 0 && c.cpa > targetCpa * 1.35) {
+    } else if (targetCpa > 0 && c.conversions > 0 && c.cpa > targetCpa * t.highCpaMultiplier) {
       flags.push({
         code: 'HIGH_CPA',
         severity: 'high',
-        message: 'CPA Rs ' + c.cpa + ' is >35% above target (Rs ' + targetCpa + '). Trim weak placements/ad sets.'
+        message: 'CPA Rs ' + c.cpa + ' exceeds ' + round(t.highCpaMultiplier * 100 - 100, 0) + '% above target (Rs ' + targetCpa + '). Trim weak placements/ad sets.'
       });
     }
 
@@ -316,12 +432,13 @@
   }
 
   /**
-   * Analyze parsed campaign rows or raw CSV text, optionally comparing against actual store revenue for MER.
+   * Analyze parsed campaign rows or raw CSV text with configurable thresholds and actual store revenue.
    */
   function analyzeCampaigns(input, options) {
     const opts = options || {};
     const targetCpa = Math.max(0, toNum(opts.targetCpa, 0));
     const actualRevenue = Math.max(0, toNum(opts.actualRevenue, 0));
+    const thresholds = Object.assign({}, DEFAULT_THRESHOLDS, opts.thresholds || {});
     const rawRows = typeof input === 'string' ? parseCsv(input) : (Array.isArray(input) ? input : []);
 
     const campaigns = rawRows
@@ -330,7 +447,7 @@
         return !isSummaryRowName(c.name) && (c.spend > 0 || c.impressions > 0 || c.clicks > 0);
       })
       .map(function (c) {
-        return Object.assign({}, c, { flags: diagnoseCampaign(c, targetCpa) });
+        return Object.assign({}, c, { flags: diagnoseCampaign(c, targetCpa, thresholds) });
       });
 
     const totals = campaigns.reduce(
@@ -371,14 +488,12 @@
 
     return {
       targetCpa: targetCpa,
+      thresholds: thresholds,
       campaigns: campaigns,
       blended: blended
     };
   }
 
-  /**
-   * Compare two campaigns side by side.
-   */
   function compareTwoCampaigns(a, b) {
     if (!a || !b) return [];
     const specs = [
@@ -423,6 +538,7 @@
 
   /**
    * Compare Current period analysis against Previous period analysis.
+   * Matches campaigns by Campaign ID first, then normalized Campaign name, and surfaces unmatched campaigns.
    */
   function comparePeriods(currentAnalysis, previousAnalysis) {
     const curr = currentAnalysis.blended;
@@ -437,17 +553,38 @@
       cpcDeltaPct: pctChange(curr.cpc, prev.cpc)
     };
 
-    const prevMap = {};
+    const prevById = {};
+    const prevByName = {};
     previousAnalysis.campaigns.forEach(function (c) {
-      prevMap[c.name] = c;
+      if (c.campaignId) prevById[c.campaignId] = c;
+      prevByName[c.name.trim().toLowerCase()] = c;
     });
 
     const matched = [];
+    const newCampaigns = [];
+    const matchedPrevRefs = new Set();
+
     currentAnalysis.campaigns.forEach(function (c) {
-      const p = prevMap[c.name];
-      if (!p) return;
+      let p = null;
+      let matchedBy = '';
+      if (c.campaignId && prevById[c.campaignId]) {
+        p = prevById[c.campaignId];
+        matchedBy = 'id';
+      } else if (prevByName[c.name.trim().toLowerCase()]) {
+        p = prevByName[c.name.trim().toLowerCase()];
+        matchedBy = 'name';
+      }
+
+      if (!p) {
+        newCampaigns.push(c.name);
+        return;
+      }
+
+      matchedPrevRefs.add(p);
       matched.push({
         name: c.name,
+        previousName: p.name !== c.name ? p.name : null,
+        matchedBy: matchedBy,
         spendNow: c.spend,
         spendPrev: p.spend,
         cpaNow: c.cpa,
@@ -459,16 +596,18 @@
       });
     });
 
+    const pausedOrRemoved = previousAnalysis.campaigns
+      .filter(function (p) { return !matchedPrevRefs.has(p); })
+      .map(function (p) { return p.name; });
+
     return {
       blendedDeltas: blendedDeltas,
-      matchedCampaigns: matched
+      matchedCampaigns: matched,
+      newCampaigns: newCampaigns,
+      pausedOrRemoved: pausedOrRemoved
     };
   }
 
-  /**
-   * Deterministic marketing intelligence & creative improvement recommendations
-   * grounded in Meta Ads, Google Ads, and CRO playbooks.
-   */
   function generateRecommendations(analysis) {
     const recs = [];
     const campaigns = analysis.campaigns || [];
@@ -525,7 +664,7 @@
           category: 'Bidding & Hold',
           campaign: c.name,
           issue: 'Only ' + c.hoursActive + 'h active.',
-          action: 'Hold all budget/audience edits until at least 48h and enough optimization events accumulate.',
+          action: 'Hold all budget/audience edits until at least ' + (analysis.thresholds ? analysis.thresholds.holdHours : 48) + 'h and enough optimization events accumulate.',
           creativeAngles: []
         });
       }
@@ -556,9 +695,6 @@
     return recs;
   }
 
-  /**
-   * Generate a concise weekly agency report in Markdown.
-   */
   function generateWeeklyReport(analysis, meta) {
     const info = meta || {};
     const period = info.period || 'Last 7 Days';
@@ -629,9 +765,6 @@
       .replace(/[^a-z0-9\-_{}.]/g, '');
   }
 
-  /**
-   * Build and validate a standardized GA4-clean UTM URL.
-   */
   function buildUtmUrl(params) {
     const baseRaw = String(params.baseUrl || '').trim();
     const warnings = [];
@@ -695,6 +828,7 @@
   }
 
   return {
+    DEFAULT_THRESHOLDS: DEFAULT_THRESHOLDS,
     toNum: toNum,
     round: round,
     calculateUnitEconomics: calculateUnitEconomics,
