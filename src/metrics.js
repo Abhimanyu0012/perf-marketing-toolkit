@@ -1193,10 +1193,55 @@
     };
   }
 
+  function formatInr(val) {
+    const n = toNum(val, 0);
+    if (!Number.isFinite(n)) return 'N/A';
+    const abs = Math.abs(n);
+    const hasDecimals = Math.abs(abs - Math.round(abs)) > 0.005;
+    let formatted;
+    try {
+      formatted = abs.toLocaleString('en-IN', {
+        minimumFractionDigits: hasDecimals ? 2 : 0,
+        maximumFractionDigits: hasDecimals ? 2 : 0
+      });
+    } catch (e) {
+      formatted = hasDecimals ? abs.toFixed(2) : String(Math.round(abs));
+    }
+    return (n < 0 ? '-' : '') + '₹' + formatted;
+  }
+
+  function createHistorySnapshot(analysis, meta, sources) {
+    const b = (analysis && analysis.blended) || {};
+    const info = meta || {};
+    return {
+      id: 'snap-' + Date.now(),
+      timestamp: new Date().toISOString(),
+      brand: String(info.brand || 'Account Review'),
+      period: String(info.period || 'Last 7 Days'),
+      isDemo: Boolean(info.isDemo),
+      targetCpa: analysis ? analysis.targetCpa : 0,
+      actualRevenue: b.actualRevenue || 0,
+      otherSpend: b.otherMarketingSpend || 0,
+      spend: b.spend || 0,
+      revenue: b.revenue || 0,
+      conversions: b.conversions || 0,
+      cpa: b.cpa || 0,
+      roas: b.roas || 0,
+      ctr: b.ctr || 0,
+      mer: b.mer !== undefined ? b.mer : null,
+      campaignCount: analysis && analysis.campaigns ? analysis.campaigns.length : 0,
+      sources: Array.isArray(sources) ? sources.map(function (s) {
+        return { id: s.id, label: s.label, csvText: s.csvText };
+      }) : []
+    };
+  }
+
   return {
     DEFAULT_THRESHOLDS: DEFAULT_THRESHOLDS,
     toNum: toNum,
     round: round,
+    formatInr: formatInr,
+    createHistorySnapshot: createHistorySnapshot,
     validateEconomicsInput: validateEconomicsInput,
     calculateUnitEconomics: calculateUnitEconomics,
     planMonthlyBudget: planMonthlyBudget,

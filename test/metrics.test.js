@@ -349,3 +349,19 @@ test('Phase 3 CLI: respects zero-value flags (--rto 0 --profit 0) and validates 
     });
   });
 });
+
+test('SaaS helpers: formatInr formats Indian commas and createHistorySnapshot stores clean snapshot metadata', () => {
+  assert.equal(toolkit.formatInr(149900), '₹1,49,900');
+  assert.equal(toolkit.formatInr(-250.5), '-₹250.50');
+
+  const csvText = fs.readFileSync(path.join(__dirname, '..', 'samples', 'meta-d2c-simulated.csv'), 'utf8');
+  const analysis = toolkit.analyzeCampaigns(csvText, { targetCpa: 420, actualRevenue: 75000 });
+  const snap = toolkit.createHistorySnapshot(analysis, { brand: 'MotoGear', period: '7d', isDemo: true }, [
+    { id: 's1', label: 'Meta Ads', csvText: csvText }
+  ]);
+
+  assert.equal(snap.brand, 'MotoGear');
+  assert.equal(snap.spend, 30000);
+  assert.equal(snap.isDemo, true);
+  assert.equal(snap.sources.length, 1);
+});

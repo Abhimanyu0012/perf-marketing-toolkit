@@ -1,46 +1,58 @@
-# Performance Marketing Toolkit
+# Performance Marketing Toolkit (PerfOps v2.0)
 
-A zero-dependency Indian D2C unit economics calculator, multi-platform Meta/Google Ads CSV diagnostic workbench, campaign & period comparator, PDF report generator, and GA4-clean UTM builder.
+A client-side analytics workbench and Node.js CLI for Indian D2C unit economics, Meta & Google Ads CSV diagnostics, MER tracking, campaign comparisons, and GA4-clean UTM governance.
 
-Live web app (GitHub Pages): `https://abhimanyu0012.github.io/perf-marketing-toolkit/`
+- **Live Web App (GitHub Pages):** https://abhimanyu0012.github.io/perf-marketing-toolkit/
+- **GitHub Repository:** https://github.com/Abhimanyu0012/perf-marketing-toolkit
+- **Author Portfolio:** https://abhimanyu0012.github.io/abhimanyu-portfolio/
 
-## Capabilities & Limitations
+## Overview
 
-| Area | Implemented (Client-Side & CLI) | Remaining Limitations |
-|---|---|---|
-| **Ad Account Data** | Upload single or multiple Meta Ads / Google Ads CSV or TSV exports (`parseCsvWithMeta` handles metadata preambles, `;`/`\t`/`,` delimiters, skips `Total:` rows, aggregates duplicate rows, and respects `Result indicator`) | No live Meta/Google/GA4 OAuth API sync (intentionally excluded for static GitHub Pages security) |
-| **Store Orders & MER** | Enter actual Shopify/Razorpay store revenue + other marketing spend to compute **aMER** (single channel) or **Total Blended MER** (multi-channel / total spend) | Manual store revenue input rather than live webhook sync |
-| **Unit Economics** | COD + Prepaid return modeling (`codSharePct`, `codRtoPct`, `prepaidReturnPct`, `codFee`, `packagingCost`, `rtoShipping`), Output GST + optional Input Tax Credit (`itcEnabled`), Target-CPA budget ceiling, and Multi-SKU comparison | LTV uses contribution × repeat orders rather than cohort-level retention tables |
-| **Diagnostics & AI** | All 10 thresholds configurable; `HIGH_CPA` & `LPV_DROP` (`0%` LPV supported); recommendations sorted `P0 → P1 → P2` by spend; optional in-memory BYOK Groq summary with timeout & error handling | Groq BYOK requires user's own API key in browser memory |
-| **Comparisons & PDF** | Side-by-side campaign comparator (diff + % diff), Period-over-Period matching by `Campaign ID` then name (`newCampaigns` / `pausedOrRemoved`), and clean `@media print` PDF export | Date-period comparison requires uploading/loading Current + Previous CSVs |
-| **Agency Workspaces** | Browser `localStorage` client presets (save, update, delete custom, JSON export/import) | Local to browser unless exported as JSON |
+Most fresher marketing portfolios stop at certificates or static slides. PerfOps is a working, zero-dependency browser dashboard and CLI built around the daily checks a junior media buyer runs before and during campaigns:
 
-> **Honest Scope:** The sample CSVs in `samples/` and the MotoGear media plan in `docs/` are **simulated practice data**. Real uploaded CSVs are processed 100% locally in your browser or Node CLI.
+- **Honest Empty-State Overview:** Starts clean with zero placeholder numbers until you upload your real Meta/Google CSVs or click **Load Demo Dataset** (explicitly tagged as simulated data).
+- **Dark Navy Sidebar + Light Workspace (with Dark Mode toggle):** Clean Linear/Stripe-inspired interface that works on desktop, tablet, and mobile.
+- **100% Local Processing:** Uploaded CSVs, store revenue figures, client workspaces, and analysis history stay in your browser (`localStorage`). No login, database, or backend server required. *(Only the optional Groq AI summary button sends anonymized summary text when you supply your own key.)*
 
-## Project Structure
+## Features
 
-- `index.html` — 5-tab dark-mode web workbench (Unit Economics, Multi-CSV & Charts, Comparisons, Intelligence, UTM & QA).
-- `src/metrics.js` — Shared zero-dependency UMD engine used by both the browser app and Node CLI.
-- `bin/cli.js` — Node.js CLI (`analyze`, `compare`, `econ`, `utm`) with safe file validation and zero-value flag support.
-- `samples/` — Simulated Meta D2C (`meta-d2c-simulated.csv`, `meta-d2c-prev-simulated.csv`) and Google Search (`google-search-simulated.csv`) exports.
-- `docs/CASE_STUDY_MOTOGEAR_SIMULATED.md` — Simulated ₹30,000/mo pre-spend media plan for MotoGear.
-- `test/metrics.test.js` — Automated `node --test` suite.
+1. **Performance Overview & Analysis History** — Blended KPIs, interactive SVG charts with legends and hover tooltips, recent analysis history (`localStorage`), and quick access to all 5 modules.
+2. **Unit Economics & Budget Planner** — INR contribution margin with Indian COD/prepaid return modelling, reverse courier costs, Output GST + optional Input Tax Credit (`ITC`), multi-SKU profitability comparison, and a budget planner tied directly to Target CPA.
+3. **Multi-Platform Ad CSV Diagnostics & MER** — Drag-and-drop single or multiple Meta/Google CSV/TSV files, handles Google report preambles and `Total:` rows, aggregates duplicate campaign rows, prevents non-conversion `Results` from inflating purchases, and distinguishes single-channel `aMER` from `Total Blended MER`.
+4. **Campaign & Date Comparison** — Side-by-side campaign comparator (absolute + `%` diff) and week-over-week Period Comparison matched by `Campaign ID` then name (`newCampaigns` & `pausedOrRemoved` tracked).
+5. **Marketing Intelligence & Export** — `P0 → P2` prioritized fixes explaining *why* each flag triggered, creative concept angles, copy/download `.md` weekly reports, `@media print` PDF export, and optional BYOK Groq summary.
+6. **UTM Builder & Tracking QA** — Lowercase GA4-clean URL generator with Meta (`{{campaign.name}}`) and Google (`{keyword}`) dynamic templates plus a 6-point pre-launch QA checklist.
+7. **Agency Client Workspaces** — Save, update, delete, export, and import client presets as JSON.
 
-## Quick start (Node.js 18+)
+## Technology Stack
+
+- **Frontend:** Vanilla HTML5, CSS3 (Light/Dark theme tokens, responsive mobile drawer, `@media print` PDF styles), Vanilla ES5/ES6 JavaScript, inline SVG charts.
+- **Core Engine & CLI:** Zero-dependency Node.js (`>=18`) UMD module (`src/metrics.js`) + CLI (`bin/cli.js`).
+- **Testing:** Built-in Node test runner (`node --test`).
+
+## Sample Use Cases
+
+- **Pre-launch D2C sanity check:** Test if a ₹1,499 COD-heavy product can afford a ₹420 CPA after 15% COD RTO, courier fees, and 12% GST before turning on ads.
+- **Weekly client audit:** Drop your exported Meta Ads + Google Ads CSVs, enter actual Shopify/Razorpay revenue, check `aMER`/`MER` vs platform ROAS, and export a clean PDF report.
+- **Search waste cleanup:** Upload a Google Search CSV/TSV to catch 0-conversion ad groups and export a prioritized `P0` action list.
+
+## Local Setup & CLI Usage
 
 ```bash
-# Run full automated test suite
+git clone https://github.com/Abhimanyu0012/perf-marketing-toolkit.git
+cd perf-marketing-toolkit
+
+# Run all 26 automated tests (no npm install required)
 npm test
 
-# Analyze single or multiple CSV exports with actual store revenue & other spend
-node bin/cli.js analyze samples/meta-d2c-simulated.csv samples/google-search-simulated.csv --target-cpa 400 --actual-revenue 120000 --other-spend 5000 --brand "Multi-Channel (Simulated)"
+# Analyze single or multiple CSVs from terminal
+node bin/cli.js analyze samples/meta-d2c-simulated.csv samples/google-search-simulated.csv --target-cpa 400 --actual-revenue 120000 --other-spend 5000
 
-# Compare current period CSV vs previous period CSV
+# Compare current vs previous period CSV
 node bin/cli.js compare samples/meta-d2c-simulated.csv samples/meta-d2c-prev-simulated.csv --target-cpa 420
 
-# Calculate COD + ITC unit economics (supports zero values like --rto 0 --profit 0)
-node bin/cli.js econ --aov 1499 --cogs 520 --shipping 90 --packaging 20 --cod-fee 25 --payment-fee 2 --gst 12 --cogs-gst 12 --rto-mode cod --itc --profit 200 --repeat 1.5
-
-# Build and validate a UTM URL
-node bin/cli.js utm --url https://abhimanyu0012.github.io/ --source meta --medium paid-social --campaign tof_launch
+# Calculate COD + ITC unit economics
+node bin/cli.js econ --aov 1499 --cogs 520 --shipping 90 --packaging 20 --cod-fee 25 --payment-fee 2 --gst 12 --cogs-gst 12 --rto-mode cod --itc --profit 200
 ```
+
+> **Honest Scope:** The sample CSVs in `samples/` and MotoGear media plan in `docs/` are simulated practice data.
