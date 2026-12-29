@@ -279,6 +279,210 @@
     };
   }
 
+  /**
+   * Estimate maximum recommended Meta ad sets from budget, expected cost per optimization
+   * event, and a planning benchmark (default 50 events/week/ad set — NOT a guaranteed Meta rule).
+   * Keeps expectedEventCost strictly distinct from break-even CPA.
+   */
+  function calculateMetaLearningCapacity(input) {
+    const raw = input || {};
+    const errors = [];
+    const warnings = [];
+
+    const VALID_PERIODS = ['daily', 'weekly', 'monthly'];
+    const VALID_EVENTS = {
+      purchase: 'Purchase',
+      lead: 'Lead',
+      add_to_cart: 'Add to Cart'
+    };
+
+    const budgetPeriod = String(raw.budgetPeriod === undefined ? 'daily' : raw.budgetPeriod).trim().toLowerCase();
+    if (VALID_PERIODS.indexOf(budgetPeriod) === -1) {
+      errors.push('Budget period must be daily, weekly, or monthly.');
+    }
+
+    const eventType = String(raw.eventType === undefined ? 'purchase' : raw.eventType).trim().toLowerCase();
+    if (!Object.prototype.hasOwnProperty.call(VALID_EVENTS, eventType)) {
+      errors.push('Event type must be purchase, lead, or add_to_cart.');
+    }
+
+    function parseStrictNumber(val, label) {
+      if (val === undefined || val === null || String(val).trim() === '') {
+        errors.push(label + ' is required.');
+        return NaN;
+      }
+      const cleaned = String(val).replace(/[₹$,%\s,]/g, '').trim();
+      if (!cleaned) {
+        errors.push(label + ' must be a valid number.');
+        return NaN;
+      }
+      const n = Number(cleaned);
+      if (!Number.isFinite(n)) {
+        errors.push(label + ' must be a valid number.');
+        return NaN;
+      }
+      return n;
+    }
+
+    const budget = parseStrictNumber(raw.budget, 'Budget');
+    if (Number.isFinite(budget) && budget < 0) {
+      errors.push('Budget cannot be negative.');
+    }
+
+    const expectedEventCost = parseStrictNumber(raw.expectedEventCost, 'Expected event cost');
+    if (Number.isFinite(expectedEventCost) && expectedEventCost <= 0) {
+      errors.push('Expected event cost must be greater than 0.');
+    }
+
+    let weeklyEventBenchmark = 50;
+    if (raw.weeklyEventBenchmark !== undefined && raw.weeklyEventBenchmark !== null && String(raw.weeklyEventBenchmark).trim() !== '') {
+      const bm = parseStrictNumber(raw.weeklyEventBenchmark, 'Weekly event benchmark');
+      if (Number.isFinite(bm)) {
+        if (!Number.isInteger(bm) || bm < 1) {
+          errors.push('Weekly event benchmark must be a whole number of at least 1.');
+        } else {
+          weeklyEventBenchmark = bm;
+        }
+      }
+    }
+
+    let proposedAdSets = 1;
+    if (raw.proposedAdSets !== undefined && raw.proposedAdSets !== null && String(raw.proposedAdSets).trim() !== '') {
+      const pa = parseStrictNumber(raw.proposedAdSets, 'Proposed ad sets');
+      if (Number.isFinite(pa)) {
+        if (!Number.isInteger(pa) || pa < 1) {
+          errors.push('Proposed ad sets must be a whole number of at least 1.');
+        } else {
+          proposedAdSets = pa;
+        }
+      }
+    }
+
+    if (raw.breakEvenCpa !== undefined && raw.breakEvenCpa !== null && String(raw.breakEvenCpa).trim() !== '') {
+      const beCpa = Number(String(raw.breakEvenCpa).replace(/[₹$,%\s,]/g, '').trim());
+      if (Number.isFinite(beCpa) && beCpa > 0 && Number.isFinite(expectedEventCost) && expectedEventCost > beCpa) {
+        warnings.push('Advisory: Expected event cost (Rs ' + round(expectedEventCost, 2) + ') exceeds Break-Even CPA (Rs ' + round(beCpa, 2) + '). These are separate metrics — do not substitute Break-Even CPA as expected event cost.');
+      }
+    }
+
+    if (errors.length > 0) {
+      return {
+        platform: 'meta',
+        valid: false,
+        validation: { valid: false, errors: errors, warnings: warnings },
+        inputs: {
+          budget: Number.isFinite(budget) ? budget : null,
+          budgetPeriod: budgetPeriod,
+          expectedEventCost: Number.isFinite(expectedEventCost) ? expectedEventCost : null,
+          eventType: eventType,
+          eventLabel: VALID_EVENTS[eventType] || null,
+          weeklyEventBenchmark: weeklyEventBenchmark,
+          proposedAdSets: proposedAdSets
+        },
+        weeklyBudget: null,
+        weeklyBudgetPerAdSet: null,
+        exactAdSetCapacity: null,
+        maxRecommendedAdSets: null,
+        estimatedWeeklyEventsPerAdSet: null,
+        requiredWeeklyBudgetForProposed: null,
+        budgetShortfallWeekly: null,
+        budgetShortfallDaily: null,
+        oneAdSetShortfallWeekly: null,
+        oneAdSetShortfallDaily: null,
+        oneAdSetEstimatedWeeklyEvents: null,
+        feasibility: 'invalid',
+        consolidationRecommendation: 'Fix validation errors before estimating Meta ad-set capacity.',
+        notes: [
+          'The 50-event weekly figure is a planning benchmark, not a guaranteed Meta delivery rule.',
+          'Expected event cost is distinct from Break-Even CPA.'
+        ]
+      };
+    }
+
+    let weeklyBudget;
+    if (budgetPeriod === 'daily') {
+      weeklyBudget = budget * 7;
+    } else if (budgetPeriod === 'weekly') {
+      weeklyBudget = budget;
+    } else {
+      weeklyBudget = (budget * 7) / 30;
+    }
+
+    const weeklyBudgetPerAdSet = expectedEventCost * weeklyEventBenchmark;
+    const exactAdSetCapacity = weeklyBudget / weeklyBudgetPerAdSet;
+    const maxRecommendedAdSets = Math.floor(exactAdSetCapacity + 1e-9);
+    const estimatedWeeklyEventsPerAdSet = (weeklyBudget / proposedAdSets) / expectedEventCost;
+    const requiredWeeklyBudgetForProposed = proposedAdSets * weeklyBudgetPerAdSet;
+    const budgetShortfallWeekly = Math.max(0, requiredWeeklyBudgetForProposed - weeklyBudget);
+    const budgetShortfallDaily = budgetShortfallWeekly / 7;
+    const oneAdSetShortfallWeekly = Math.max(0, weeklyBudgetPerAdSet - weeklyBudget);
+    const oneAdSetShortfallDaily = oneAdSetShortfallWeekly / 7;
+    const oneAdSetEstimatedWeeklyEvents = weeklyBudget / expectedEventCost;
+
+    let feasibility;
+    let consolidationRecommendation;
+    if (weeklyBudget === 0) {
+      feasibility = 'underfunded';
+      consolidationRecommendation = 'A zero budget cannot support the ' + weeklyEventBenchmark + '-event weekly ' + VALID_EVENTS[eventType] + ' planning benchmark. 1 ad set needs Rs ' + round(weeklyBudgetPerAdSet, 2) + '/week (shortfall Rs ' + round(oneAdSetShortfallWeekly, 2) + '/week, Rs ' + round(oneAdSetShortfallDaily, 2) + '/day).' + (proposedAdSets > 1 ? ' Keeping ' + proposedAdSets + ' ad sets needs Rs ' + round(requiredWeeklyBudgetForProposed, 2) + '/week (shortfall Rs ' + round(budgetShortfallWeekly, 2) + '/week, Rs ' + round(budgetShortfallDaily, 2) + '/day).' : '');
+    } else if (maxRecommendedAdSets === 0) {
+      feasibility = 'underfunded';
+      const oneSetPart = 'Consolidating to 1 ad set needs Rs ' + round(weeklyBudgetPerAdSet, 2) + '/week (shortfall Rs ' + round(oneAdSetShortfallWeekly, 2) + '/week, Rs ' + round(oneAdSetShortfallDaily, 2) + '/day; ~' + round(oneAdSetEstimatedWeeklyEvents, 1) + ' est. ' + VALID_EVENTS[eventType] + ' events/week at current budget).';
+      const proposedPart = proposedAdSets > 1
+        ? ' Keeping ' + proposedAdSets + ' proposed ad sets needs Rs ' + round(requiredWeeklyBudgetForProposed, 2) + '/week (shortfall Rs ' + round(budgetShortfallWeekly, 2) + '/week, Rs ' + round(budgetShortfallDaily, 2) + '/day; ~' + round(estimatedWeeklyEventsPerAdSet, 1) + ' est. events/week per ad set).'
+        : '';
+      const eventHint = eventType === 'purchase'
+        ? ' Consider testing an upper-funnel event (e.g., Add to Cart) if Purchase volume is too low.'
+        : '';
+      consolidationRecommendation = 'Budget is below the ' + weeklyEventBenchmark + '-event weekly planning benchmark for even 1 ' + VALID_EVENTS[eventType] + ' ad set. ' + oneSetPart + proposedPart + eventHint;
+    } else if (proposedAdSets > maxRecommendedAdSets) {
+      feasibility = 'fragmented';
+      consolidationRecommendation = 'Proposed ' + proposedAdSets + ' ad sets exceed capacity (' + maxRecommendedAdSets + ' max). Consolidate into ' + maxRecommendedAdSets + ' ad set(s) (or raise budget by Rs ' + round(budgetShortfallWeekly, 2) + '/week, Rs ' + round(budgetShortfallDaily, 2) + '/day) so each ad set can reach ~' + weeklyEventBenchmark + ' ' + VALID_EVENTS[eventType] + ' events/week.';
+    } else {
+      feasibility = 'healthy';
+      consolidationRecommendation = 'Feasible: ' + proposedAdSets + ' ad set(s) fit within the ' + maxRecommendedAdSets + '-ad-set planning capacity (~' + round(estimatedWeeklyEventsPerAdSet, 1) + ' estimated ' + VALID_EVENTS[eventType] + ' events/week per ad set). Avoid unnecessary splits and hold edits inside the learning window.';
+    }
+
+    if (weeklyEventBenchmark !== 50) {
+      warnings.push('Using custom weekly event benchmark (' + weeklyEventBenchmark + ') instead of the default 50 planning benchmark.');
+    }
+    if (budgetPeriod === 'monthly') {
+      warnings.push('Monthly budget normalized to weekly using the 30-day convention: budget × 7 / 30.');
+    }
+
+    return {
+      platform: 'meta',
+      valid: true,
+      validation: { valid: true, errors: [], warnings: warnings },
+      inputs: {
+        budget: round(budget, 2),
+        budgetPeriod: budgetPeriod,
+        expectedEventCost: round(expectedEventCost, 2),
+        eventType: eventType,
+        eventLabel: VALID_EVENTS[eventType],
+        weeklyEventBenchmark: weeklyEventBenchmark,
+        proposedAdSets: proposedAdSets
+      },
+      weeklyBudget: round(weeklyBudget, 2),
+      weeklyBudgetPerAdSet: round(weeklyBudgetPerAdSet, 2),
+      exactAdSetCapacity: round(exactAdSetCapacity, 4),
+      maxRecommendedAdSets: maxRecommendedAdSets,
+      estimatedWeeklyEventsPerAdSet: round(estimatedWeeklyEventsPerAdSet, 1),
+      requiredWeeklyBudgetForProposed: round(requiredWeeklyBudgetForProposed, 2),
+      budgetShortfallWeekly: round(budgetShortfallWeekly, 2),
+      budgetShortfallDaily: round(budgetShortfallDaily, 2),
+      oneAdSetShortfallWeekly: round(oneAdSetShortfallWeekly, 2),
+      oneAdSetShortfallDaily: round(oneAdSetShortfallDaily, 2),
+      oneAdSetEstimatedWeeklyEvents: round(oneAdSetEstimatedWeeklyEvents, 1),
+      feasibility: feasibility,
+      consolidationRecommendation: consolidationRecommendation,
+      notes: [
+        'Meta-specific planning estimate only.',
+        'The ' + weeklyEventBenchmark + '-event weekly threshold is a planning benchmark, not a guaranteed Meta delivery rule.',
+        'Expected event cost is kept distinct from Break-Even CPA.'
+      ]
+    };
+  }
+
   function detectDelimiter(text) {
     const sampleLines = text.split(/\r?\n/).slice(0, 6).join('\n');
     const counts = {
@@ -1661,6 +1865,7 @@
     validateEconomicsInput: validateEconomicsInput,
     calculateUnitEconomics: calculateUnitEconomics,
     planMonthlyBudget: planMonthlyBudget,
+    calculateMetaLearningCapacity: calculateMetaLearningCapacity,
     parseCsvWithMeta: parseCsvWithMeta,
     parseCsv: parseCsv,
     analyzeCampaigns: analyzeCampaigns,

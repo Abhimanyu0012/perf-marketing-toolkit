@@ -1253,6 +1253,35 @@
           </div>
 
           <div class="card">
+            <h2>Meta Learning Phase &amp; Ad Set Capacity</h2>
+            <p class="muted" style="margin-top:-4px; margin-bottom:10px; font-size:0.86rem;">
+              Meta-specific planning estimate. The weekly event benchmark (default 50) is a planning assumption, not a guaranteed Meta delivery rule. Expected event cost is separate from Break-Even CPA.
+            </p>
+            <div class="form-grid">
+              <label>Budget Amount (₹)<input type="number" id="metaCapBudget" value="1500" min="0" step="100"></label>
+              <label>Budget Period
+                <select id="metaCapPeriod">
+                  <option value="daily" selected>Daily (× 7)</option>
+                  <option value="weekly">Weekly (× 1)</option>
+                  <option value="monthly">Monthly (× 7 / 30)</option>
+                </select>
+              </label>
+              <label>Expected Event Cost (₹)<input type="number" id="metaCapEventCost" value="350" min="1" step="10"></label>
+              <label>Optimization Event
+                <select id="metaCapEvent">
+                  <option value="purchase" selected>Purchase</option>
+                  <option value="lead">Lead</option>
+                  <option value="add_to_cart">Add to Cart</option>
+                </select>
+              </label>
+              <label>Weekly Event Benchmark<input type="number" id="metaCapBenchmark" value="50" min="1" step="1"></label>
+              <label>Proposed Ad Sets<input type="number" id="metaCapAdSets" value="2" min="1" step="1"></label>
+            </div>
+            <div class="kpi-grid" id="metaCapKpis" style="margin-top:12px;"></div>
+            <div id="metaCapAlert" class="note"></div>
+          </div>
+
+          <div class="card">
             <h2>Product-Level Profit Intelligence (Multi-SKU Comparison)</h2>
             <div class="form-grid" style="margin-bottom:10px;">
               <label>SKU / Product Name<input type="text" id="skuName" placeholder="e.g. Helmet Mount Pro"></label>
@@ -2236,6 +2265,48 @@
         alertEl.textContent = plan.profitabilityNote || ('Profitable plan: Implied CPA (' + T.formatInr(plan.impliedCpa) + ') stays within Target CPA (' + T.formatInr(res.targetCpa) + ').');
         alertEl.className = 'note ' + (plan.isProfitable === false ? 'danger' : (plan.meetsTargetCpa === false ? 'warn' : 'ok'));
       }
+
+      function updateMetaCapacity() {
+        var cap = T.calculateMetaLearningCapacity({
+          budget: document.getElementById('metaCapBudget').value,
+          budgetPeriod: document.getElementById('metaCapPeriod').value,
+          expectedEventCost: document.getElementById('metaCapEventCost').value,
+          eventType: document.getElementById('metaCapEvent').value,
+          weeklyEventBenchmark: document.getElementById('metaCapBenchmark').value,
+          proposedAdSets: document.getElementById('metaCapAdSets').value
+        });
+        var alertEl = document.getElementById('metaCapAlert');
+        if (!cap.valid) {
+          renderKpis(document.getElementById('metaCapKpis'), []);
+          alertEl.textContent = cap.validation.errors.join(' | ');
+          alertEl.className = 'note danger';
+          return;
+        }
+        var tone = cap.feasibility === 'healthy' ? 'ok' : (cap.feasibility === 'fragmented' ? 'warn' : 'danger');
+        var statusLabel = cap.feasibility === 'healthy' ? 'Healthy' : (cap.feasibility === 'fragmented' ? 'Fragmented' : 'Underfunded');
+        renderKpis(document.getElementById('metaCapKpis'), [
+          { label: 'Max Recommended Ad Sets', value: String(cap.maxRecommendedAdSets), tone: cap.maxRecommendedAdSets >= 1 ? 'ok' : 'danger' },
+          { label: 'Weekly Budget / Ad Set', value: T.formatInr(cap.weeklyBudgetPerAdSet) },
+          { label: 'Est. Weekly Events / Set', value: String(cap.estimatedWeeklyEventsPerAdSet) },
+          { label: 'Budget Feasibility', value: statusLabel, tone: tone },
+          { label: 'Weekly Shortfall', value: T.formatInr(cap.budgetShortfallWeekly), tone: cap.budgetShortfallWeekly > 0 ? 'warn' : 'ok' },
+          { label: 'Daily Shortfall', value: T.formatInr(cap.budgetShortfallDaily) }
+        ]);
+        var noteParts = [cap.consolidationRecommendation];
+        if (cap.validation.warnings.length) noteParts.push(cap.validation.warnings.join(' | '));
+        alertEl.textContent = noteParts.join(' ');
+        alertEl.className = 'note ' + tone;
+      }
+
+      ['metaCapBudget', 'metaCapPeriod', 'metaCapEventCost', 'metaCapEvent', 'metaCapBenchmark', 'metaCapAdSets']
+        .forEach(function (id) {
+          var el = document.getElementById(id);
+          if (el) {
+            el.addEventListener('input', updateMetaCapacity);
+            el.addEventListener('change', updateMetaCapacity);
+          }
+        });
+      updateMetaCapacity();
 
       document.getElementById('addSkuBtn').addEventListener('click', function () {
         var name = document.getElementById('skuName').value.trim() || ('SKU #' + (skuList.length + 1));

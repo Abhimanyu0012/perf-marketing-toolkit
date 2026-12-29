@@ -90,6 +90,7 @@ function printHelp() {
     '  node bin/cli.js analyze <csv-path...> [--target-cpa 420] [--actual-revenue 82000] [--other-spend 5000] [--brand "MotoGear"] [--out report.md]',
     '  node bin/cli.js compare <current.csv> <previous.csv> [--target-cpa 420]',
     '  node bin/cli.js econ --aov 1499 --cogs 520 --shipping 90 --payment-fee 2 --rto 8 --gst 12 --profit 200 --repeat 1.5 [--rto-mode cod] [--itc]',
+    '  node bin/cli.js meta-capacity --budget 1500 --period daily --event-cost 350 --event purchase [--benchmark 50] [--ad-sets 4]',
     '  node bin/cli.js utm --url https://example.com --source meta --medium paid-social --campaign tof_launch [--content video_01]',
     ''
   ].join('\n'));
@@ -199,6 +200,23 @@ function main() {
       itcEnabled: Boolean(flags.itc),
       targetProfit: numFlag(flags, 'profit', 200),
       repeatPurchases: numFlag(flags, 'repeat', 1.4)
+    });
+    if (!res.validation.valid) {
+      console.error('Validation Error(s): ' + res.validation.errors.join(' | '));
+      process.exit(1);
+    }
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  if (command === 'meta-capacity') {
+    const res = toolkit.calculateMetaLearningCapacity({
+      budget: flags.budget !== undefined && flags.budget !== true ? flags.budget : '',
+      budgetPeriod: flags.period !== undefined && flags.period !== true ? flags.period : 'daily',
+      expectedEventCost: flags['event-cost'] !== undefined && flags['event-cost'] !== true ? flags['event-cost'] : '',
+      eventType: flags.event !== undefined && flags.event !== true ? flags.event : 'purchase',
+      weeklyEventBenchmark: flags.benchmark !== undefined && flags.benchmark !== true ? flags.benchmark : 50,
+      proposedAdSets: flags['ad-sets'] !== undefined && flags['ad-sets'] !== true ? flags['ad-sets'] : 1
     });
     if (!res.validation.valid) {
       console.error('Validation Error(s): ' + res.validation.errors.join(' | '));

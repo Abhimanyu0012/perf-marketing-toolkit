@@ -692,3 +692,166 @@ test('PerfStorage Phase 2: renameProfile migrates client reports, prevents silen
   assert.equal(storage.filterReports(datedReports, { datePreset: '7d', nowMs: Date.parse('2026-12-27T12:00:00Z') })[0].id, 'd-recent');
   assert.equal(storage.filterReports(datedReports, { dateFrom: '2026-12-25', dateTo: '2026-12-28' }).length, 1);
 });
+
+test('calculateMetaLearningCapacity: daily, weekly, and monthly normalization with exact boundaries', () => {
+  const daily = toolkit.calculateMetaLearningCapacity({
+    budget: 2500,
+    budgetPeriod: 'daily',
+    expectedEventCost: 350,
+    eventType: 'purchase',
+    weeklyEventBenchmark: 50,
+    proposedAdSets: 1
+  });
+  assert.equal(daily.valid, true);
+  assert.equal(daily.weeklyBudget, 17500);
+  assert.equal(daily.weeklyBudgetPerAdSet, 17500);
+  assert.equal(daily.maxRecommendedAdSets, 1);
+  assert.equal(daily.feasibility, 'healthy');
+  assert.equal(daily.budgetShortfallWeekly, 0);
+  assert.equal(daily.budgetShortfallDaily, 0);
+  assert.equal(daily.estimatedWeeklyEventsPerAdSet, 50);
+
+  const weekly = toolkit.calculateMetaLearningCapacity({
+    budget: 35000,
+    budgetPeriod: 'weekly',
+    expectedEventCost: 350,
+    eventType: 'lead',
+    weeklyEventBenchmark: 50,
+    proposedAdSets: 2
+  });
+  assert.equal(weekly.weeklyBudget, 35000);
+  assert.equal(weekly.maxRecommendedAdSets, 2);
+  assert.equal(weekly.inputs.eventLabel, 'Lead');
+  assert.equal(weekly.feasibility, 'healthy');
+
+  const monthly = toolkit.calculateMetaLearningCapacity({
+    budget: 60000,
+    budgetPeriod: 'monthly',
+    expectedEventCost: 100,
+    eventType: 'add_to_cart',
+    weeklyEventBenchmark: 50,
+    proposedAdSets: 2
+  });
+  assert.equal(monthly.weeklyBudget, 14000);
+  assert.equal(monthly.weeklyBudgetPerAdSet, 5000);
+  assert.equal(monthly.exactAdSetCapacity, 2.8);
+  assert.equal(monthly.maxRecommendedAdSets, 2);
+  assert.equal(monthly.inputs.eventLabel, 'Add to Cart');
+  assert.equal(monthly.feasibility, 'healthy');
+  assert.ok(monthly.validation.warnings.some((w) => w.includes('30-day')));
+});
+
+test('calculateMetaLearningCapacity: custom benchmarks, zero capacity, fragmented shortfall, and break-even advisory', () => {
+  const underfunded = toolkit.calculateMetaLearningCapacity({
+    budget: 1500,
+    budgetPeriod: 'daily',
+    expectedEventCost: 350,
+    eventType: 'purchase',
+    weeklyEventBenchmark: 50,
+    proposedAdSets: 4,
+    breakEvenCpa: 300
+  });
+  assert.equal(underfunded.valid, true);
+  assert.equal(underfunded.weeklyBudget, 10500);
+  assert.equal(underfunded.weeklyBudgetPerAdSet, 17500);
+  assert.equal(underfunded.maxRecommendedAdSets, 0);
+  assert.equal(underfunded.feasibility, 'underfunded');
+  assert.equal(underfunded.requiredWeeklyBudgetForProposed, 70000);
+  assert.equal(underfunded.budgetShortfallWeekly, 59500);
+  assert.equal(underfunded.budgetShortfallDaily, 8500);
+  assert.equal(underfunded.oneAdSetShortfallWeekly, 7000);
+  assert.equal(underfunded.oneAdSetShortfallDaily, 1000);
+  assert.equal(underfunded.oneAdSetEstimatedWeeklyEvents, 30);
+  assert.equal(underfunded.estimatedWeeklyEventsPerAdSet, 7.5);
+  assert.ok(underfunded.consolidationRecommendation.includes('1 ad set needs Rs 17500/week (shortfall Rs 7000/week, Rs 1000/day; ~30 est.'));
+  assert.ok(underfunded.consolidationRecommendation.includes('Keeping 4 proposed ad sets needs Rs 70000/week (shortfall Rs 59500/week, Rs 8500/day; ~7.5 est.'));
+  assert.ok(underfunded.validation.warnings.some((w) => w.includes('Break-Even CPA')));
+
+  const fragmented = toolkit.calculateMetaLearningCapacity({
+    budget: 40000,
+    budgetPeriod: 'weekly',
+    expectedEventCost: 350,
+    eventType: 'purchase',
+    weeklyEventBenchmark: 40,
+    proposedAdSets: 4
+  });
+  assert.equal(fragmented.weeklyBudgetPerAdSet, 14000);
+  assert.equal(fragmented.maxRecommendedAdSets, 2);
+  assert.equal(fragmented.feasibility, 'fragmented');
+  assert.equal(fragmented.budgetShortfallWeekly, 16000);
+  assert.ok(fragmented.validation.warnings.some((w) => w.includes('custom weekly event benchmark')));
+});
+
+test('calculateMetaLearningCapacity: accepts zero budget and rejects negative/invalid inputs safely', () => {
+  const zero = toolkit.calculateMetaLearningCapacity({
+    budget: 0,
+    budgetPeriod: 'daily',
+    expectedEventCost: 350,
+    eventType: 'purchase',
+    weeklyEventBenchmark: 50,
+    proposedAdSets: 4
+  });
+  assert.equal(zero.valid, true);
+  assert.equal(zero.weeklyBudget, 0);
+  assert.equal(zero.maxRecommendedAdSets, 0);
+  assert.equal(zero.feasibility, 'underfunded');
+  assert.equal(zero.estimatedWeeklyEventsPerAdSet, 0);
+  assert.equal(zero.oneAdSetEstimatedWeeklyEvents, 0);
+  assert.equal(zero.oneAdSetShortfallWeekly, 17500);
+  assert.equal(zero.oneAdSetShortfallDaily, 2500);
+  assert.equal(zero.requiredWeeklyBudgetForProposed, 70000);
+  assert.equal(zero.budgetShortfallWeekly, 70000);
+  assert.equal(zero.budgetShortfallDaily, 10000);
+  assert.ok(zero.consolidationRecommendation.toLowerCase().includes('zero budget cannot support'));
+
+  const bad = toolkit.calculateMetaLearningCapacity({
+    budget: -100,
+    budgetPeriod: 'yearly',
+    expectedEventCost: -10,
+    eventType: 'impression',
+    weeklyEventBenchmark: 12.5,
+    proposedAdSets: 0
+  });
+  assert.equal(bad.valid, false);
+  assert.equal(bad.feasibility, 'invalid');
+  assert.equal(bad.maxRecommendedAdSets, null);
+  assert.ok(bad.validation.errors.some((e) => e.includes('Budget cannot be negative')));
+  assert.ok(bad.validation.errors.length >= 6);
+
+  const missing = toolkit.calculateMetaLearningCapacity({});
+  assert.equal(missing.valid, false);
+  assert.ok(missing.validation.errors.some((e) => e.includes('Budget is required')));
+  assert.ok(missing.validation.errors.some((e) => e.includes('Expected event cost is required')));
+});
+
+test('CLI meta-capacity: valid execution and invalid input error handling', () => {
+  const { spawnSync } = require('child_process');
+  const path = require('path');
+  const cli = path.resolve(__dirname, '..', 'bin', 'cli.js');
+
+  const ok = spawnSync(process.execPath, [
+    cli, 'meta-capacity',
+    '--budget', '1500',
+    '--period', 'daily',
+    '--event-cost', '350',
+    '--event', 'purchase',
+    '--benchmark', '50',
+    '--ad-sets', '4'
+  ], { encoding: 'utf8' });
+  assert.equal(ok.status, 0);
+  const parsed = JSON.parse(ok.stdout);
+  assert.equal(parsed.weeklyBudget, 10500);
+  assert.equal(parsed.maxRecommendedAdSets, 0);
+  assert.equal(parsed.budgetShortfallWeekly, 59500);
+  assert.equal(parsed.feasibility, 'underfunded');
+
+  const fail = spawnSync(process.execPath, [
+    cli, 'meta-capacity',
+    '--budget', '-500',
+    '--period', 'daily',
+    '--event-cost', '0',
+    '--event', 'purchase'
+  ], { encoding: 'utf8' });
+  assert.equal(fail.status, 1);
+  assert.ok(fail.stderr.includes('Validation Error'));
+});
